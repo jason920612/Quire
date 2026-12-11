@@ -6,7 +6,7 @@ Subject: [PATCH] POI search: bitset seen set and per-column poi chunk; flat
 
 
 diff --git a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
-index 85d80b3952a76b0ca7f67401a659cf35dd55b082..1488bcb28b7abeecfed658f718020d034430638f 100644
+index 638f5cdd62c03edc6333e973a3875444dad8f8da..0d72e809f7161cd2af2aaccf5f7f18c836bb2947 100644
 --- a/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 +++ b/ca/spottedleaf/moonrise/patches/poi_lookup/PoiAccess.java
 @@ -359,21 +359,28 @@ public final class PoiAccess {
@@ -91,10 +91,10 @@ index 85d80b3952a76b0ca7f67401a659cf35dd55b082..1488bcb28b7abeecfed658f718020d03
              if (poiSectionOptional == null || !poiSectionOptional.isPresent()) {
                  continue;
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 7a9d326719998a5b4ffe544d9b380ddf049a1b09..5828417afc39777c103d5558dde4a7fa4241a895 100644
+index e5f82aaf9ba803eb920c3e11fe117e496bfc1f25..3c2634aaef80c15ebec2155d5ad274b55444c0b2 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -305,19 +305,52 @@ public class Brain<E extends LivingEntity> {
+@@ -308,19 +308,52 @@ public class Brain<E extends LivingEntity> {
      public List<BehaviorControl<? super E>> getRunningBehaviors() {
          List<BehaviorControl<? super E>> runningBehaviours = new ObjectArrayList<>();
  
@@ -154,9 +154,9 @@ index 7a9d326719998a5b4ffe544d9b380ddf049a1b09..5828417afc39777c103d5558dde4a7fa
      public void useDefaultActivity() {
          this.setActiveActivity(this.defaultActivity);
      }
-@@ -408,12 +441,14 @@ public class Brain<E extends LivingEntity> {
-                 .computeIfAbsent(pair.getFirst(), key -> Maps.newHashMap())
-                 .computeIfAbsent(activity, key -> Sets.newLinkedHashSet())
+@@ -411,12 +444,14 @@ public class Brain<E extends LivingEntity> {
+                 .computeIfAbsent(pair.getFirst(), key -> new HashMap<>())
+                 .computeIfAbsent(activity, key -> new LinkedHashSet<>())
                  .add(behavior);
 +            this.quireFlatBehaviors = null; // Quire - flat view rebuilt on next use
          }
@@ -169,7 +169,7 @@ index 7a9d326719998a5b4ffe544d9b380ddf049a1b09..5828417afc39777c103d5558dde4a7fa
      }
  
      public boolean isActive(final Activity activity) {
-@@ -448,18 +483,23 @@ public class Brain<E extends LivingEntity> {
+@@ -451,18 +486,23 @@ public class Brain<E extends LivingEntity> {
      private void startEachNonRunningBehavior(final ServerLevel level, final E body) {
          long time = level.getGameTime();
  

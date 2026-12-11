@@ -7,7 +7,7 @@ Subject: [PATCH] Tile-parallel ticking of entities, block entities and chunk
 Units are grouped into tiles coloured 3x3; same-coloured tiles tick concurrently on TileWorker threads, each confined to its tile plus one ring. Out-of-area access, plugin event dispatch and global side effects (explosions, teleports, redstone wire/torches, stats, advancements, scoreboard, POI changes, tree/mushroom growth capture) escalate the worker to exclusive execution; plugin listeners and chunk loads run on the real main thread. Global entity callbacks are deferred and replayed on the main thread in task order. Shared generators, neighbour updaters and path type caches are per worker. Off by default.
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index 31689cbde87c41b57e71f6ec01c06c9ad11b3f0c..b3a62a945cbaf475ed5958f71c29a80456483373 100644
+index 14c4c934a123acdbbb9ab6879ae6c81dd573042a..37140653961102b40f3a713d4db3622a8a5e6531 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 @@ -574,6 +574,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
@@ -79,10 +79,10 @@ index b938e10fe5b5f3aae1d18ee769827535ed543a9c..9248c9b382ed39fa03f2780f0067d379
          Map<PlayerAdvancements.TriggerInstanceKey, T> listenersForType = advancements.getTriggerMapForType(this);
          if (listenersForType != null && !listenersForType.isEmpty()) {
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 3e31b6531aa2320c03a610b2ef64d60fd2392433..9a918eda97cb79fda9ddb072a04cb9bbf19f3f83 100644
+index eac4a611941e23a54e48c19cbe74589c37a9c7d9..048aaa6a32ea932ed86189974af6c8ac70316603 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -457,6 +457,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -461,6 +461,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
  
      @Override
      public final void moonrise$executeMidTickTasks() {
@@ -91,10 +91,10 @@ index 3e31b6531aa2320c03a610b2ef64d60fd2392433..9a918eda97cb79fda9ddb072a04cb9bb
          if ((startTime - this.lastMidTickExecute) <= CHUNK_TASK_QUEUE_BACKOFF_MIN_TIME || (startTime - this.lastMidTickExecuteFailure) <= TASK_EXECUTION_FAILURE_BACKOFF) {
              // it's shown to be bad to constantly hit the queue (chunk loads slow to a crawl), even if no tasks are executed.
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index ef0b8ae834e55ead415e6389496ba692257dc481..15391be259e265fbfb7ddd48a175aa0b63709c3a 100644
+index e188993f1f3ffe8388a031121d7ecd10c0030aae..e7e78744891634f099e42884f8632dd89f33f03a 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -136,6 +136,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -137,6 +137,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      private ChunkAccess getChunkFallback(final int chunkX, final int chunkZ, final ChunkStatus toStatus,
                                           final boolean load) {
          if (dev.quire.parallel.ShadowStats.ENABLED) dev.quire.parallel.ShadowStats.access(chunkX, chunkZ); // Quire - shadow stats
@@ -102,7 +102,7 @@ index ef0b8ae834e55ead415e6389496ba692257dc481..15391be259e265fbfb7ddd48a175aa0b
          final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler();
          final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager chunkHolderManager = chunkTaskScheduler.chunkHolderManager;
  
-@@ -156,6 +157,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -157,6 +158,9 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
              }
          }
  
@@ -112,7 +112,7 @@ index ef0b8ae834e55ead415e6389496ba692257dc481..15391be259e265fbfb7ddd48a175aa0b
          return load ? this.syncLoad(chunkX, chunkZ, toStatus) : null;
      }
      // Paper end - rewrite chunk system
-@@ -176,6 +180,16 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -177,6 +181,16 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
          final int size = entityTickingChunks.size();
  
          java.util.Objects.checkFromToIndex(0, size, raw.length);
@@ -129,7 +129,7 @@ index ef0b8ae834e55ead415e6389496ba692257dc481..15391be259e265fbfb7ddd48a175aa0b
          for (int i = 0; i < size; ++i) {
              if (dev.quire.parallel.ShadowStats.ENABLED) dev.quire.parallel.ShadowStats.begin("chunk tick", raw[i].locX, raw[i].locZ); // Quire - shadow stats
              try { // Quire - shadow stats
-@@ -298,6 +312,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -299,6 +313,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
      private LevelChunk quire$getFullChunk(final int x, final int z) {
          if (dev.quire.parallel.ShadowStats.ENABLED) dev.quire.parallel.ShadowStats.access(x, z); // Quire - shadow stats
@@ -137,7 +137,7 @@ index ef0b8ae834e55ead415e6389496ba692257dc481..15391be259e265fbfb7ddd48a175aa0b
          final long key = ChunkPos.pack(x, z);
          if (Thread.currentThread() != this.mainThread) {
              return this.fullChunks.get(key);
-@@ -724,6 +739,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -723,6 +738,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
          int zc = SectionPos.blockToSectionCoord(pos.getZ());
          ChunkHolder chunk = this.getVisibleChunkIfPresent(ChunkPos.pack(xc, zc));
          if (chunk != null && chunk.blockChanged(pos)) {
@@ -146,7 +146,7 @@ index ef0b8ae834e55ead415e6389496ba692257dc481..15391be259e265fbfb7ddd48a175aa0b
          }
      }
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d3270145a9b824b 100644
+index 767a00d3a044b5d4a4d91b7e38b710a746bbf976..ce301e1362a3b8721bf3ada21ecf5039caae4030 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -209,6 +209,12 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -178,8 +178,8 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
          ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
      }
  
-@@ -731,7 +739,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
-         this.uncachedBiomeResolver = this.getChunkSource().getGenerator().getBiomeSource().createUncachedResolver(this.getChunkSource().randomState());
+@@ -733,7 +741,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         );
          this.updateSkyBrightness();
          // Paper start - rewrite chunk system
 -        this.moonrise$setEntityLookup(new ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup((ServerLevel)(Object)this, ((ServerLevel)(Object)this).new EntityCallbacks()));
@@ -187,7 +187,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
          this.chunkTaskScheduler = new ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler((ServerLevel)(Object)this);
          this.entityDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.EntityDataController(
              new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.EntityDataController.EntityRegionFileStorage(
-@@ -890,8 +898,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -889,8 +897,8 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              }
  
              io.papermc.paper.entity.activation.ActivationRange.activateEntities(this); // Paper - EAR
@@ -198,7 +198,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
                      entity -> {
                          if (!entity.isRemoved()) {
                              if (!tickRateManager.isEntityFrozen(entity)) {
-@@ -917,8 +925,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -916,8 +924,17 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                                  }
                              }
                          }
@@ -218,7 +218,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
              if (this.paperConfig().unsupportedSettings.ticking.blockEntities) { // Paper - option to disable ticking
              profiler.popPush("blockEntities");
              this.tickBlockEntities();
-@@ -975,10 +992,19 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -976,10 +993,19 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      // Paper start - optimise random ticking
      private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
  
@@ -239,7 +239,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
          final boolean doubleTickFluids = !ca.spottedleaf.moonrise.common.PlatformHooks.get().configFixMC224294();
  
          final ChunkPos cpos = chunk.getPos();
-@@ -1025,7 +1051,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1026,7 +1052,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      // Paper end - optimise random ticking
  
      public void tickChunk(final LevelChunk chunk, final int tickSpeed) {
@@ -248,7 +248,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
          ChunkPos chunkPos = chunk.getPos();
          int minX = chunkPos.getMinBlockX();
          int minZ = chunkPos.getMinBlockZ();
-@@ -1867,11 +1893,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1868,11 +1894,18 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
          }
  
          this.getChunkSource().blockChanged(pos);
@@ -267,7 +267,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
              List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
  
              try { // Paper - catch CME see below why
-@@ -1918,26 +1951,26 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -1919,26 +1952,26 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      @Override
      public void updateNeighborsAt(final BlockPos pos, final Block sourceBlock, final @Nullable Orientation orientation) {
          if (captureBlockStates) { return; } // Paper - Cancel all physics during placement
@@ -298,7 +298,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
      }
  
      @Override
-@@ -2051,6 +2084,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2047,6 +2080,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
  
      @Override
      public void blockEvent(final BlockPos pos, final Block block, final int b0, final int b1) {
@@ -306,7 +306,7 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
          this.blockEvents.add(new BlockEventData(pos, block, b0, b1));
      }
  
-@@ -2910,6 +2944,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2880,6 +2914,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
      }
  
      public PathTypeCache getPathTypeCache() {
@@ -315,10 +315,10 @@ index 8bad6491fa0f150f5a26400e0bc8811395951510..39d5f4bcd0aa587c892866a33d327014
      }
  
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 23b3a82ab3e1c6abc85000d9285470cb12300a6b..53ff045a38eae1180d59b2edcf6815e33ec7ac8e 100644
+index 97bb6d818480430e122366cfcb7e11f8339579d5..16e1dcbdb9e85d15275d993676b1e665bf248c93 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -2118,6 +2118,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -2171,6 +2171,7 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
  
      @Override
      public void awardStat(final Stat<?> stat, final int count) {
@@ -354,7 +354,7 @@ index bcd60a2bbc7b24b9925f4c14f689a55d1e567556..c628607dbcdeb0da6ca7ed903bd9fbb0
              final WaypointTransmitter[] dirty = this.quireDirtyWaypoints.toArray(new WaypointTransmitter[0]);
              this.quireDirtyWaypoints.clear();
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index a7b9e79f4b3ec5907726b1aeabfb5c0ade5e7e14..2b68afed3a08ef045203a78c4f5a16612e70fb6b 100644
+index 539ea464eb2481f49cf7296034347290bf0152be..66327e78b3474480c56fa174b5bda90687d8d930 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
 @@ -174,7 +174,7 @@ public abstract class Entity
@@ -366,7 +366,7 @@ index a7b9e79f4b3ec5907726b1aeabfb5c0ade5e7e14..2b68afed3a08ef045203a78c4f5a1661
      // Paper start - replace random
      private static final class RandomRandomSource extends ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom {
          public RandomRandomSource() {
-@@ -4206,6 +4206,7 @@ public abstract class Entity
+@@ -4218,6 +4218,7 @@ public abstract class Entity
      }
  
      public @Nullable Entity teleport(TeleportTransition transition) { // Paper - remove param final
@@ -375,10 +375,10 @@ index a7b9e79f4b3ec5907726b1aeabfb5c0ade5e7e14..2b68afed3a08ef045203a78c4f5a1661
          if ((!this.isAlive() || !this.valid) && (transition.newLevel() != this.level)) {
              LOGGER.warn("Illegal Entity Teleport {} to {}:{}", this, transition.newLevel(), transition.position(), new Throwable());
 diff --git a/net/minecraft/world/entity/Mob.java b/net/minecraft/world/entity/Mob.java
-index 078054c499e7b29d64543f92c1808b5623e3c8e5..1bfd52b9a8508baf391205177e62fe37d06a3e2e 100644
+index 01a65063090515088670446c8c2efc6afad0ec84..2b6dfdd7503c0335a0def8058a58d9d6d2da008e 100644
 --- a/net/minecraft/world/entity/Mob.java
 +++ b/net/minecraft/world/entity/Mob.java
-@@ -143,6 +143,12 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
+@@ -145,6 +145,12 @@ public abstract class Mob extends LivingEntity implements Targeting, EquipmentUs
      protected final GoalSelector goalSelector;
      public net.minecraft.world.entity.ai.goal.@Nullable FloatGoal goalFloat; // Paper - Allow nerfed mobs to jump and float
      public GoalSelector targetSelector;
@@ -417,10 +417,10 @@ index 0439543fbb25ddb974550fe9dbdaa479e330937d..c79ca490468d907583a9e2b32ebaf294
      public void removeAllGoals(final Predicate<Goal> predicate) {
          for (WrappedGoal availableGoal : this.availableGoals) {
 diff --git a/net/minecraft/world/entity/ai/village/poi/PoiManager.java b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
-index 3b07e731e8d16c2b71cb55b85163029cf56fd02e..f16c0af06e05dc4025376f0740908586d81c4597 100644
+index 4a43f9e4735dd4ba8414e003ef733eaaa646b43a..39523af83031f5fe62367fa5c9708d2c3c08ebcd 100644
 --- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 +++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
-@@ -195,10 +195,12 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
+@@ -194,10 +194,12 @@ public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> im
      }
  
      public @Nullable PoiRecord add(final BlockPos pos, final Holder<PoiType> type) {
@@ -434,10 +434,10 @@ index 3b07e731e8d16c2b71cb55b85163029cf56fd02e..f16c0af06e05dc4025376f0740908586
      }
  
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 5d53e2b44e92420a32dc996c4bf81296dc5be1ec..d6c409199c795201d779c22413896b8745ad8c82 100644
+index e2872b91535f390111a45bf092dd8b22d3b13d4e..5cd493f58ca2609a08f93c1cd94a4d3d3503a204 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -130,7 +130,20 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -128,7 +128,20 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      public float rainLevel;
      protected float oThunderLevel;
      public float thunderLevel;
@@ -459,15 +459,15 @@ index 5d53e2b44e92420a32dc996c4bf81296dc5be1ec..d6c409199c795201d779c22413896b87
      @Deprecated
      private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
      private final Holder<DimensionType> dimensionTypeRegistration;
-@@ -868,6 +881,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
-         this.biomeManager = new BiomeManager(this, biomeZoomSeed);
-         this.isDebug = isDebug;
+@@ -855,6 +868,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+         this.isClientSide = isClientSide;
+         this.thread = Thread.currentThread();
          this.neighborUpdater = new CollectingNeighborUpdater(this, maxChainedNeighborUpdates);
 +        this.quireMaxChainedNeighborUpdates = maxChainedNeighborUpdates; // Quire - per worker neighbour updaters
          this.registryAccess = registryAccess;
          this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
          this.damageSources = new DamageSources(registryAccess);
-@@ -1272,7 +1286,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1266,7 +1280,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          final @Block.UpdateFlags int updateFlags,
          final int updateLimit
      ) {
@@ -476,7 +476,7 @@ index 5d53e2b44e92420a32dc996c4bf81296dc5be1ec..d6c409199c795201d779c22413896b87
      }
  
      @Override
-@@ -1482,6 +1496,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1486,6 +1500,7 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
  
      public void addBlockEntityTicker(final TickingBlockEntity ticker) {
          if (!this.paperConfig().unsupportedSettings.ticking.blockEntities) return; // Paper - option to disable ticking
@@ -484,7 +484,7 @@ index 5d53e2b44e92420a32dc996c4bf81296dc5be1ec..d6c409199c795201d779c22413896b87
          (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
      }
  
-@@ -1499,6 +1514,27 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1503,6 +1518,27 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
          // Paper start - Fix MC-117075 use removeAll
          final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
          toRemove.add(null);
@@ -512,7 +512,7 @@ index 5d53e2b44e92420a32dc996c4bf81296dc5be1ec..d6c409199c795201d779c22413896b87
          for (int tickerIndex = 0; tickerIndex < this.blockEntityTickers.size(); tickerIndex++) {
              final TickingBlockEntity ticker = this.blockEntityTickers.get(tickerIndex);
          // Paper end - Fix MC-117075 use removeAll
-@@ -2129,8 +2165,16 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -2131,8 +2167,16 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
      public abstract RecipeAccess recipeAccess();
  
      public BlockPos getBlockRandomPos(final int xo, final int yo, final int zo, final int yMask) {
@@ -531,10 +531,10 @@ index 5d53e2b44e92420a32dc996c4bf81296dc5be1ec..d6c409199c795201d779c22413896b87
      }
  
 diff --git a/net/minecraft/world/level/ServerExplosion.java b/net/minecraft/world/level/ServerExplosion.java
-index a2893f4298af62177fc3621603d465e24fe1e2eb..77898ab98a87296332f2c36a4d0827df489de833 100644
+index d3658417032d24d59f782ba97c8893e885ad7073..22c6a64461480c445f36c6f6bef75e67d93394f8 100644
 --- a/net/minecraft/world/level/ServerExplosion.java
 +++ b/net/minecraft/world/level/ServerExplosion.java
-@@ -623,6 +623,7 @@ public class ServerExplosion implements Explosion {
+@@ -629,6 +629,7 @@ public class ServerExplosion implements Explosion {
      }
  
      public int explode() {
@@ -543,10 +543,10 @@ index a2893f4298af62177fc3621603d465e24fe1e2eb..77898ab98a87296332f2c36a4d0827df
          this.blockCache = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
          this.chunkPosCache = new long[CHUNK_CACHE_WIDTH * CHUNK_CACHE_WIDTH];
 diff --git a/net/minecraft/world/level/block/MushroomBlock.java b/net/minecraft/world/level/block/MushroomBlock.java
-index c0779cb3c237e4399a53a7e6fc95bb2d88483bca..f25c4beefbbb1e580ae4abbfba54775488f38fe6 100644
+index db5a642ebecc6916fd9041693787da67b0059131..31a8eee56fd8e8e9263496734a50f4aa02b786e0 100644
 --- a/net/minecraft/world/level/block/MushroomBlock.java
 +++ b/net/minecraft/world/level/block/MushroomBlock.java
-@@ -77,6 +77,7 @@ public class MushroomBlock extends VegetationBlock implements BonemealableBlock
+@@ -85,6 +85,7 @@ public class MushroomBlock extends VegetationBlock implements BonemealableBlock
      }
  
      public boolean growMushroom(final ServerLevel level, final BlockPos pos, final BlockState state, final RandomSource random) {
@@ -555,7 +555,7 @@ index c0779cb3c237e4399a53a7e6fc95bb2d88483bca..f25c4beefbbb1e580ae4abbfba547754
          if (feature.isEmpty()) {
              return false;
 diff --git a/net/minecraft/world/level/block/RedstoneTorchBlock.java b/net/minecraft/world/level/block/RedstoneTorchBlock.java
-index e6680b9bfa001e6c00598256f13d4e74b64dc32c..fbf3c6c416e9aa85b86a9d01d0ba3c55d9ce7575 100644
+index 0138343dcc654f53c25b6b26c4b24f1647af1244..54c82cbefc6330e704201dad6ca8d69c212a0bc5 100644
 --- a/net/minecraft/world/level/block/RedstoneTorchBlock.java
 +++ b/net/minecraft/world/level/block/RedstoneTorchBlock.java
 @@ -139,6 +139,7 @@ public class RedstoneTorchBlock extends BaseTorchBlock {
@@ -567,10 +567,10 @@ index e6680b9bfa001e6c00598256f13d4e74b64dc32c..fbf3c6c416e9aa85b86a9d01d0ba3c55
          java.util.ArrayDeque<RedstoneTorchBlock.Toggle> toggles = level.redstoneUpdateInfos;
          if (toggles == null) {
 diff --git a/net/minecraft/world/level/block/RedstoneWireBlock.java b/net/minecraft/world/level/block/RedstoneWireBlock.java
-index ede64a0afbcdc41e60c3f2f5917c89f09b888433..fda0f900790ead52bf53b3d34c56909fca38dcdd 100644
+index d9e134ddfb5c8f7443ebcb6e82d165b658a37a3e..d67d9f0b23a79a9de429f082d365ebe3a3453470 100644
 --- a/net/minecraft/world/level/block/RedstoneWireBlock.java
 +++ b/net/minecraft/world/level/block/RedstoneWireBlock.java
-@@ -319,6 +319,7 @@ public class RedstoneWireBlock extends Block {
+@@ -316,6 +316,7 @@ public class RedstoneWireBlock extends Block {
          final @Nullable Orientation orientation,
          final boolean shapeUpdateWiresAroundInitialPosition
      ) {
@@ -579,7 +579,7 @@ index ede64a0afbcdc41e60c3f2f5917c89f09b888433..fda0f900790ead52bf53b3d34c56909f
              new ExperimentalRedstoneWireEvaluator(this).updatePowerStrength(level, pos, state, orientation, shapeUpdateWiresAroundInitialPosition);
          } else {
 diff --git a/net/minecraft/world/level/block/SaplingBlock.java b/net/minecraft/world/level/block/SaplingBlock.java
-index 5564a54f23aab158b9506325953ec70cab55c961..a78f38dd18b7b0647c7bff9bc2d28c4951e497b3 100644
+index 37c4b6c44d760b9d96e4c90850356f451c74de21..218e675934950cfe990cdcb82e461a0fd4270537 100644
 --- a/net/minecraft/world/level/block/SaplingBlock.java
 +++ b/net/minecraft/world/level/block/SaplingBlock.java
 @@ -46,6 +46,7 @@ public class SaplingBlock extends VegetationBlock implements BonemealableBlock {
@@ -591,10 +591,10 @@ index 5564a54f23aab158b9506325953ec70cab55c961..a78f38dd18b7b0647c7bff9bc2d28c49
                  this.treeGrower.growTree(level, level.getChunkSource().getGenerator(), pos, state, random);
              } else {
 diff --git a/net/minecraft/world/scores/Scoreboard.java b/net/minecraft/world/scores/Scoreboard.java
-index 4a15851bda30c918c58c96d2cb98b74f30db396c..86d7b61894a88f6f767cf9ad9a9e53e0879362af 100644
+index e05b67283d58d2c07e2e1887b2d33b969f27cd14..06fd3ba590061ff6551db835e322298a2c3c2c53 100644
 --- a/net/minecraft/world/scores/Scoreboard.java
 +++ b/net/minecraft/world/scores/Scoreboard.java
-@@ -61,6 +61,7 @@ public class Scoreboard {
+@@ -60,6 +60,7 @@ public class Scoreboard {
      }
  
      public final void forAllObjectives(final ObjectiveCriteria criteria, final ScoreHolder name, final Consumer<ScoreAccess> operation) {
@@ -602,7 +602,7 @@ index 4a15851bda30c918c58c96d2cb98b74f30db396c..86d7b61894a88f6f767cf9ad9a9e53e0
          this.objectivesByCriteria.getOrDefault(criteria, Collections.emptyList()).forEach(o -> operation.accept(this.getOrCreatePlayerScore(name, o, true)));
      }
  
-@@ -73,6 +74,7 @@ public class Scoreboard {
+@@ -72,6 +73,7 @@ public class Scoreboard {
      }
  
      public ScoreAccess getOrCreatePlayerScore(final ScoreHolder scoreHolder, final Objective objective, final boolean forceWritable) {
@@ -610,7 +610,7 @@ index 4a15851bda30c918c58c96d2cb98b74f30db396c..86d7b61894a88f6f767cf9ad9a9e53e0
          final boolean canModify = forceWritable || !objective.getCriteria().isReadOnly();
          PlayerScores playerScore = this.getOrCreatePlayerInfo(scoreHolder.getScoreboardName());
          final MutableBoolean requiresSync = new MutableBoolean();
-@@ -187,6 +189,7 @@ public class Scoreboard {
+@@ -186,6 +188,7 @@ public class Scoreboard {
      }
  
      public void resetAllPlayerScores(final ScoreHolder player) {
@@ -618,7 +618,7 @@ index 4a15851bda30c918c58c96d2cb98b74f30db396c..86d7b61894a88f6f767cf9ad9a9e53e0
          PlayerScores removed = this.playerScores.remove(player.getScoreboardName());
          if (removed != null) {
              this.onPlayerRemoved(player);
-@@ -194,6 +197,7 @@ public class Scoreboard {
+@@ -193,6 +196,7 @@ public class Scoreboard {
      }
  
      public void resetSinglePlayerScore(final ScoreHolder player, final Objective objective) {
@@ -643,10 +643,10 @@ index 4a15851bda30c918c58c96d2cb98b74f30db396c..86d7b61894a88f6f767cf9ad9a9e53e0
          if (team != null) {
              this.removePlayerFromTeam(player, team);
 diff --git a/net/minecraft/world/ticks/LevelTicks.java b/net/minecraft/world/ticks/LevelTicks.java
-index 7bf9e93692debcef511bfa316aeef32ae8a7d3b7..79209f0011e0d457002bcfadd3b87ac2f8fae1fc 100644
+index 221e1478bd20482f86dea37fc39e071ed270d6ef..35660b8e5aa3ca641a30235bcfef0a6bb35c79bb 100644
 --- a/net/minecraft/world/ticks/LevelTicks.java
 +++ b/net/minecraft/world/ticks/LevelTicks.java
-@@ -69,6 +69,11 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+@@ -70,6 +70,11 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
  
      @Override
      public void schedule(final ScheduledTick<T> tick) {

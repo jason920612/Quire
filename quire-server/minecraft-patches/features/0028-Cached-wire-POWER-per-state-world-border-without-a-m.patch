@@ -6,10 +6,10 @@ Subject: [PATCH] Cached wire POWER per state, world border without a map
 
 
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 39d5f4bcd0aa587c892866a33d3270145a9b824b..72046d8cbbd48100107d2c69432b5f57c5757884 100644
+index ce301e1362a3b8721bf3ada21ecf5039caae4030..e19ccce7b94e331e79bba25959f66dac44563151 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -2583,9 +2583,22 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -2579,9 +2579,22 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
              );
      }
  
@@ -34,7 +34,7 @@ index 39d5f4bcd0aa587c892866a33d3270145a9b824b..72046d8cbbd48100107d2c69432b5f57
          return worldBorder;
      }
 diff --git a/net/minecraft/util/debug/ServerDebugSubscribers.java b/net/minecraft/util/debug/ServerDebugSubscribers.java
-index ffbc6e6b88336e692c94586de8181a8c33b002f3..7b85d1ed6b07e384a7803551a0656c33d67d6441 100644
+index f646786e84c71cc3a53bb8ef5b9c36ed81b5d85e..9969f2e91d6592deea2a40bcb9fb7aaa10ed5727 100644
 --- a/net/minecraft/util/debug/ServerDebugSubscribers.java
 +++ b/net/minecraft/util/debug/ServerDebugSubscribers.java
 @@ -20,7 +20,7 @@ public class ServerDebugSubscribers {
@@ -47,10 +47,10 @@ index ffbc6e6b88336e692c94586de8181a8c33b002f3..7b85d1ed6b07e384a7803551a0656c33
  
      public void tick() {
 diff --git a/net/minecraft/world/level/block/RedstoneWireBlock.java b/net/minecraft/world/level/block/RedstoneWireBlock.java
-index fda0f900790ead52bf53b3d34c56909fca38dcdd..96c2dea774bea0d68dbb1f5708af7d2fdb090ab1 100644
+index d67d9f0b23a79a9de429f082d365ebe3a3453470..a262ac046739f1f46fb77dc470f1136783089ce2 100644
 --- a/net/minecraft/world/level/block/RedstoneWireBlock.java
 +++ b/net/minecraft/world/level/block/RedstoneWireBlock.java
-@@ -446,7 +446,7 @@ public class RedstoneWireBlock extends Block {
+@@ -443,7 +443,7 @@ public class RedstoneWireBlock extends Block {
  
      @Override
      protected int ownSignal(final BlockState state, final BlockGetter level, final BlockPos pos) {
@@ -84,7 +84,7 @@ index 921081dc4f8374bd6eb3a1e6d29fa50f6c420efd..4364816b13a7b0782849cc91549c9f4a
          .stable();
      private static final Codec<Either<Block, BlockState>> CONSTANT_OR_DISPATCH_CODEC = Codec.either(BuiltInRegistries.BLOCK.byNameCodec(), FULL_CODEC);
 diff --git a/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java b/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java
-index 9027dfa971e3d3b83d4647691e3332f1e851c760..8c74e7a045ec6d705a5a7638a9fb0652ec6d6cc0 100644
+index cbafeae62ff337e90e7d248f8898001e36e4427c..a0160cf2590cb7b86dc94627c0a7952c030e92d3 100644
 --- a/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java
 +++ b/net/minecraft/world/level/redstone/DefaultRedstoneWireEvaluator.java
 @@ -21,7 +21,7 @@ public class DefaultRedstoneWireEvaluator extends RedstoneWireEvaluator {
@@ -110,10 +110,10 @@ index 01a3662cb6539b842e5d62ba150cc0f5990caa04..f2fef7f28555530ca2ef2f59b05b8067
  
      protected int getIncomingWireSignal(final Level level, final BlockPos pos) {
 diff --git a/net/minecraft/world/level/storage/SavedDataStorage.java b/net/minecraft/world/level/storage/SavedDataStorage.java
-index f359e53024019f35aaa5cd8477da708bda2fc57a..7a74cb65a5013541737f2f3ac350621e2a0c78fa 100644
+index f902698992ccf49b7b45cfe875b5bf905d68001a..8a7eccd7e4a87299bb1a9a2090557a4b4467eb98 100644
 --- a/net/minecraft/world/level/storage/SavedDataStorage.java
 +++ b/net/minecraft/world/level/storage/SavedDataStorage.java
-@@ -62,6 +62,8 @@ public class SavedDataStorage implements AutoCloseable {
+@@ -63,6 +63,8 @@ public class SavedDataStorage implements AutoCloseable {
          }
      }
  
@@ -122,7 +122,7 @@ index f359e53024019f35aaa5cd8477da708bda2fc57a..7a74cb65a5013541737f2f3ac350621e
      public <T extends SavedData> T computeIfAbsent(final SavedDataType<T> type) {
          T data = this.get(type);
          if (data != null) {
-@@ -78,6 +80,7 @@ public class SavedDataStorage implements AutoCloseable {
+@@ -79,6 +81,7 @@ public class SavedDataStorage implements AutoCloseable {
          if (data == null) {
              data = Optional.ofNullable(this.readSavedData(type));
              this.cache.put(type, data);
@@ -130,7 +130,7 @@ index f359e53024019f35aaa5cd8477da708bda2fc57a..7a74cb65a5013541737f2f3ac350621e
          }
  
          return (T)data.orElse(null);
-@@ -103,6 +106,7 @@ public class SavedDataStorage implements AutoCloseable {
+@@ -104,6 +107,7 @@ public class SavedDataStorage implements AutoCloseable {
  
      public <T extends SavedData> void set(final SavedDataType<T> type, final T data) {
          this.cache.put(type, Optional.of(data));

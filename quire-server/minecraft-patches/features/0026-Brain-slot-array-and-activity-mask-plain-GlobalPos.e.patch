@@ -27,10 +27,10 @@ index d09cead678f48f2fa47a55487f3563f9f680d26b..291d029c83a53d981c15817748ee9f85
      public String toString() {
          return this.dimension + " " + this.pos;
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 2b68afed3a08ef045203a78c4f5a16612e70fb6b..5f3bc380fb5ef6f1f9876c08f8260a5034ab0855 100644
+index 66327e78b3474480c56fa174b5bda90687d8d930..68e0f74dca93825243681de321a9400f49ecb1b3 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -1578,8 +1578,8 @@ public abstract class Entity
+@@ -1561,8 +1561,8 @@ public abstract class Entity
              }
  
              BlockState belowState = this.level().getBlockState(getOnPos);
@@ -80,21 +80,21 @@ index c2f124383be06ae777c1ee7f0820c959c8359f87..552e622ba7dbaa627d9c9b0b89ccaa8b
  
          // Paper start - track position inside effect was triggered on
 diff --git a/net/minecraft/world/entity/ai/Brain.java b/net/minecraft/world/entity/ai/Brain.java
-index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf049a1b09 100644
+index 79b92f81f97c99e30109cf67299b255b028f1e21..e5f82aaf9ba803eb920c3e11fe117e496bfc1f25 100644
 --- a/net/minecraft/world/entity/ai/Brain.java
 +++ b/net/minecraft/world/entity/ai/Brain.java
-@@ -38,6 +38,7 @@ import org.jspecify.annotations.Nullable;
+@@ -41,6 +41,7 @@ import org.jspecify.annotations.Nullable;
  public class Brain<E extends LivingEntity> {
      private static final int SCHEDULE_UPDATE_DELAY = 20;
-     private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = Maps.newHashMap();
+     private final Map<MemoryModuleType<?>, MemorySlot<?>> memories = new HashMap<>();
 +    private MemorySlot<?>[] quireSlots = new MemorySlot<?>[0]; // Quire - indexed by MemoryModuleType.quireIndex
-     private final Map<SensorType<? extends Sensor<? super E>>, Sensor<? super E>> sensors = Maps.newLinkedHashMap();
-     private final Map<Integer, Map<Activity, Set<BehaviorControl<? super E>>>> availableBehaviorsByPriority = Maps.newTreeMap();
+     private final Map<SensorType<? extends Sensor<? super E>>, Sensor<? super E>> sensors = new LinkedHashMap<>();
+     private final Map<Integer, Map<Activity, Set<BehaviorControl<? super E>>>> availableBehaviorsByPriority = new TreeMap<>();
      private @Nullable EnvironmentAttribute<Activity> schedule;
-@@ -45,6 +46,29 @@ public class Brain<E extends LivingEntity> {
-     private final Map<Activity, Set<MemoryModuleType<?>>> activityMemoriesToEraseWhenStopped = Maps.newHashMap();
-     private Set<Activity> coreActivities = Sets.newHashSet();
-     private final Set<Activity> activeActivities = Sets.newHashSet();
+@@ -48,6 +49,29 @@ public class Brain<E extends LivingEntity> {
+     private final Map<Activity, Set<MemoryModuleType<?>>> activityMemoriesToEraseWhenStopped = new HashMap<>();
+     private Set<Activity> coreActivities = new HashSet<>();
+     private final Set<Activity> activeActivities = new HashSet<>();
 +    // Quire start - bit mask mirror of activeActivities (the set only changes in setActiveActivity); -1 = not usable
 +    private long quireActiveMask = 0L;
 +
@@ -121,7 +121,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf
      private Activity defaultActivity = Activity.IDLE;
      private long lastScheduleUpdate = -9999L;
  
-@@ -102,7 +126,16 @@ public class Brain<E extends LivingEntity> {
+@@ -105,7 +129,16 @@ public class Brain<E extends LivingEntity> {
      }
  
      private void registerMemory(final MemoryModuleType<?> memoryType) {
@@ -139,7 +139,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf
      }
  
      public Brain() {
-@@ -135,7 +168,11 @@ public class Brain<E extends LivingEntity> {
+@@ -138,7 +171,11 @@ public class Brain<E extends LivingEntity> {
      }
  
      private <T> @Nullable MemorySlot<T> getMemorySlotIfPresent(final MemoryModuleType<T> memoryType) {
@@ -152,7 +152,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf
      }
  
      private <T> MemorySlot<T> getMemorySlot(final MemoryModuleType<T> memoryType) {
-@@ -309,6 +346,7 @@ public class Brain<E extends LivingEntity> {
+@@ -312,6 +349,7 @@ public class Brain<E extends LivingEntity> {
              this.activeActivities.clear();
              this.activeActivities.addAll(this.coreActivities);
              this.activeActivities.add(activity);
@@ -160,7 +160,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf
          }
      }
  
-@@ -379,7 +417,7 @@ public class Brain<E extends LivingEntity> {
+@@ -382,7 +420,7 @@ public class Brain<E extends LivingEntity> {
      }
  
      public boolean isActive(final Activity activity) {
@@ -169,7 +169,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf
      }
  
      public void tick(final ServerLevel level, final E body) {
-@@ -413,7 +451,7 @@ public class Brain<E extends LivingEntity> {
+@@ -416,7 +454,7 @@ public class Brain<E extends LivingEntity> {
          for (Map<Activity, Set<BehaviorControl<? super E>>> behavioursByActivities : this.availableBehaviorsByPriority.values()) {
              for (Entry<Activity, Set<BehaviorControl<? super E>>> behavioursForActivity : behavioursByActivities.entrySet()) {
                  Activity activity = behavioursForActivity.getKey();
@@ -179,7 +179,7 @@ index 2b22bbfac4e324969e7cff368c690ee915d33a66..7a9d326719998a5b4ffe544d9b380ddf
                          if (behavior.getStatus() == Behavior.Status.STOPPED) {
                              behavior.tryStart(level, body, time);
 diff --git a/net/minecraft/world/entity/ai/memory/MemoryModuleType.java b/net/minecraft/world/entity/ai/memory/MemoryModuleType.java
-index 2be1f8d22a3957302572817ff4451db08407cc5d..2bfa312fffaed52d0ad8541001bdec4403140846 100644
+index 0f8ce0274801a7ea4a2e463519c387e1bd8fc1ef..ad0262fd45bc127ee753e165d8e3c1957fb14914 100644
 --- a/net/minecraft/world/entity/ai/memory/MemoryModuleType.java
 +++ b/net/minecraft/world/entity/ai/memory/MemoryModuleType.java
 @@ -152,6 +152,11 @@ public class MemoryModuleType<U> {
@@ -211,10 +211,10 @@ index 23a614ea83abf7abdbf4f5b34751d08962c46cee..c4d48261c8f5ef06f462dd3fab9bb4aa
          this.name = name;
          this.hashCode = name.hashCode();
 diff --git a/net/minecraft/world/level/block/Block.java b/net/minecraft/world/level/block/Block.java
-index 1cb29696236b4a663de4facb386b685a315d02d0..ca0f366ed6a4ad861f5d090d9991e2b5a0e43b27 100644
+index 95c205163a09072cd719cb6548f5609378967920..bd327e673d25a9df99d22d6bd2bc3a75d9b0e610 100644
 --- a/net/minecraft/world/level/block/Block.java
 +++ b/net/minecraft/world/level/block/Block.java
-@@ -682,16 +682,20 @@ public class Block extends BlockBehaviour implements ItemLike {
+@@ -683,16 +683,20 @@ public class Block extends BlockBehaviour implements ItemLike {
      // Quire start - cached membership of tags checked on hot entity paths
      public static final int QUIRE_TAG_CLIMBABLE = 1;
      public static final int QUIRE_TAG_CAN_GLIDE_THROUGH = 2;
@@ -241,10 +241,10 @@ index 1cb29696236b4a663de4facb386b685a315d02d0..ca0f366ed6a4ad861f5d090d9991e2b5
          }
          return (cached & flag) != 0;
 diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
-index 1f7cd0cbfaec46b0588d4be1be6453f37503760a..06aa8658f73499b2e125c9aa77cf8e395471c11d 100644
+index 5d7b3db3e238907948017084ace41403fa74ad1f..a4fadedb4efa8cc33c21667b869cbaff2883eb60 100644
 --- a/net/minecraft/world/level/chunk/PalettedContainer.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainer.java
-@@ -145,6 +145,10 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+@@ -143,6 +143,10 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
          return storage.getRaw().clone();
      }
  

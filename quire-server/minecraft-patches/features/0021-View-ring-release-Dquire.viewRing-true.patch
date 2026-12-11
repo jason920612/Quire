@@ -10,7 +10,7 @@ holder broadcasts later changes to them. Entities beyond 7 chunks are
 already outside the default entity tracking ranges.
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-index 45c927417d34ddd48c92116efd9b5777bfc52e35..65c88f21c27082727405fd0ef414737006261b80 100644
+index 213f0627885828f717431c5e8fb54c23e45d32ba..14f822f68eb882f7688368709387269e01eaf669 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 @@ -303,6 +303,16 @@ public final class RegionizedPlayerChunkLoader {
@@ -133,7 +133,7 @@ index 45c927417d34ddd48c92116efd9b5777bfc52e35..65c88f21c27082727405fd0ef4147370
              this.player.connection.send(new ClientboundForgetLevelChunkPacket(new ChunkPos(chunkX, chunkZ)));
              // Paper start - PlayerChunkUnloadEvent
              if (io.papermc.paper.event.packet.PlayerChunkUnloadEvent.getHandlerList().getRegisteredListeners().length > 0) {
-@@ -763,7 +851,7 @@ public final class RegionizedPlayerChunkLoader {
+@@ -759,7 +847,7 @@ public final class RegionizedPlayerChunkLoader {
                  }
  
                  // try to move to send queue
@@ -142,7 +142,7 @@ index 45c927417d34ddd48c92116efd9b5777bfc52e35..65c88f21c27082727405fd0ef4147370
                      this.sendQueue.enqueue(pendingGenChunk);
                  }
                  // try to move to tick queue
-@@ -866,6 +954,7 @@ public final class RegionizedPlayerChunkLoader {
+@@ -862,6 +950,7 @@ public final class RegionizedPlayerChunkLoader {
                  }
              }
  
@@ -150,7 +150,7 @@ index 45c927417d34ddd48c92116efd9b5777bfc52e35..65c88f21c27082727405fd0ef4147370
              this.flushDelayedTicketOps();
          }
  
-@@ -991,6 +1080,7 @@ public final class RegionizedPlayerChunkLoader {
+@@ -987,6 +1076,7 @@ public final class RegionizedPlayerChunkLoader {
              this.lastLoadDistance = loadViewDistance;
              this.lastTickDistance = tickViewDistance;
              this.canGenerateChunks = canGenerateChunks;
@@ -158,7 +158,7 @@ index 45c927417d34ddd48c92116efd9b5777bfc52e35..65c88f21c27082727405fd0ef4147370
  
              // +1 since we need to load chunks +1 around the load view distance...
              final long[] toIterate = ParallelSearchRadiusIteration.getEuclideanIteration(loadViewDistance + 1);
-@@ -1020,6 +1110,16 @@ public final class RegionizedPlayerChunkLoader {
+@@ -1012,6 +1102,16 @@ public final class RegionizedPlayerChunkLoader {
                  }
  
                  final byte stage = this.chunkTicketStage.get(chunk);
@@ -176,7 +176,7 @@ index 45c927417d34ddd48c92116efd9b5777bfc52e35..65c88f21c27082727405fd0ef4147370
                      case CHUNK_TICKET_STAGE_NONE: {
                          // we want the chunk to be at least loaded
 diff --git a/net/minecraft/server/level/ChunkHolder.java b/net/minecraft/server/level/ChunkHolder.java
-index cd5a325d37f617431ceb568a655701601618198f..9f881ada3fcc748b7f04f4348997c0ae3b8a5683 100644
+index 08a958afee170691f24f0045ec8e8ee459078f54..837ca4a4fc811b7a3ed0160f7f4ff31aba36f877 100644
 --- a/net/minecraft/server/level/ChunkHolder.java
 +++ b/net/minecraft/server/level/ChunkHolder.java
 @@ -152,6 +152,16 @@ public class ChunkHolder extends GenerationChunkHolder implements ca.spottedleaf

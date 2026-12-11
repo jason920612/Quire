@@ -7,22 +7,22 @@ Subject: [PATCH] Cache hot block tag membership and evaluate isPushable once
 Block#quire$hasHotTag caches CLIMBABLE / CAN_GLIDE_THROUGH per block, invalidated whenever holder tags are rebound. pushableBy() evaluated the pusher's isPushable() (tag lookups included) for every candidate and each candidate's twice; the UUID hash for collidable exemptions is skipped when there are none.
 
 diff --git a/net/minecraft/core/Holder.java b/net/minecraft/core/Holder.java
-index 72582907823feecd39ba89e47e818d5a6b8e9051..d1f78bdd945efe0eef21e32445bd0e6baf12b8b6 100644
+index ccacd8398e17d284d08d519a56c17264cd8c4864..a2af121248df4572f4a69f650c50589840a20347 100644
 --- a/net/minecraft/core/Holder.java
 +++ b/net/minecraft/core/Holder.java
-@@ -253,6 +253,7 @@ public sealed interface Holder<T> permits Holder.Direct, Holder.Reference {
+@@ -254,6 +254,7 @@ public sealed interface Holder<T> permits Holder.Direct, Holder.Reference {
  
          void bindTags(final Collection<TagKey<T>> tags) {
-             this.tags = it.unimi.dsi.fastutil.objects.ReferenceSets.unmodifiable(new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(tags)); // Paper - use reference set because TagKey are interned
+             this.tags = it.unimi.dsi.fastutil.objects.ReferenceSets.unmodifiable(new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(tags)); // Paper - make unmodifiable
 +            dev.quire.util.TagGeneration.bump(); // Quire - invalidate cached tag membership
          }
  
          public void bindComponents(final DataComponentMap components) {
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index 662d615b15cfc079d7d66da1b904123609e5ce25..a7b9e79f4b3ec5907726b1aeabfb5c0ade5e7e14 100644
+index 1b6739e11d0dedbeaa96c24f9e31f3ab175dffce..539ea464eb2481f49cf7296034347290bf0152be 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -2637,6 +2637,12 @@ public abstract class Entity
+@@ -2648,6 +2648,12 @@ public abstract class Entity
      }
      // CraftBukkit end
  
@@ -36,7 +36,7 @@ index 662d615b15cfc079d7d66da1b904123609e5ce25..a7b9e79f4b3ec5907726b1aeabfb5c0a
          if (victim instanceof ServerPlayer serverPlayer) {
              CriteriaTriggers.ENTITY_KILLED_PLAYER.trigger(serverPlayer, this, killingBlow);
 diff --git a/net/minecraft/world/entity/EntitySelector.java b/net/minecraft/world/entity/EntitySelector.java
-index a3c13e421768f5e1a703b5b1167fa1c912b6f126..829c92234a1e97f1df1f941a6bded41ef1c87ef5 100644
+index 3ad3a64369b6c4ed3f0243b447f829b8a3042fe5..3ee57e8c823ea660ad9abb844ed4fda2b224a7fe 100644
 --- a/net/minecraft/world/entity/EntitySelector.java
 +++ b/net/minecraft/world/entity/EntitySelector.java
 @@ -48,10 +48,22 @@ public final class EntitySelector {
@@ -73,10 +73,10 @@ index a3c13e421768f5e1a703b5b1167fa1c912b6f126..829c92234a1e97f1df1f941a6bded41e
      }
  
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index f332edbc4dad82cbdc02a58aa9ec21faf1f2db89..7efb135291f3d04641139ca41f32920a48d85bd7 100644
+index a6033a07a90b4a2e95f66f18a64408cb89ec9402..6bccb95aba80778c32e77531ac154d4b66643d9a 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
-@@ -2167,9 +2167,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -2217,9 +2217,9 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
          } else {
              BlockPos ladderCheckPos = this.blockPosition();
              BlockState state = this.getInBlockState();
@@ -88,7 +88,7 @@ index f332edbc4dad82cbdc02a58aa9ec21faf1f2db89..7efb135291f3d04641139ca41f32920a
                  this.lastClimbablePos = Optional.of(ladderCheckPos);
                  return true;
              } else if (state.getBlock() instanceof TrapDoorBlock && this.trapdoorUsableAsLadder(ladderCheckPos, state)) {
-@@ -4090,6 +4090,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -4115,6 +4115,13 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
      }
      // CraftBukkit end
  
@@ -103,10 +103,10 @@ index f332edbc4dad82cbdc02a58aa9ec21faf1f2db89..7efb135291f3d04641139ca41f32920a
      public float getYHeadRot() {
          return this.yHeadRot;
 diff --git a/net/minecraft/world/level/block/Block.java b/net/minecraft/world/level/block/Block.java
-index 1b89d481168347f8edd078a8ac190b38a4390a6f..1cb29696236b4a663de4facb386b685a315d02d0 100644
+index b929c801f269b8b9d9e4c9745bdb917b11d38ef9..95c205163a09072cd719cb6548f5609378967920 100644
 --- a/net/minecraft/world/level/block/Block.java
 +++ b/net/minecraft/world/level/block/Block.java
-@@ -679,6 +679,25 @@ public class Block extends BlockBehaviour implements ItemLike {
+@@ -680,6 +680,25 @@ public class Block extends BlockBehaviour implements ItemLike {
      }
  
      @Deprecated

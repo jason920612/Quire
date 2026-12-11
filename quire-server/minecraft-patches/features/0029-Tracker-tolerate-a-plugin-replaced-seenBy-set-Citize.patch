@@ -6,10 +6,10 @@ Subject: [PATCH] Tracker: tolerate a plugin-replaced seenBy set (Citizens
 
 
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index cf81c8d1af25a52fc04148d9c222fb31f9a41305..6e1007ea29e9de06ab9690e5fec8f0884c356af9 100644
+index 2fdf6d35088b0d7bf22cf8db7cd4a8c9769ac028..d64ddcb8772d7e951720cdd3829ca57239d666f4 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
-@@ -1622,6 +1622,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1609,6 +1609,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
  
          private void quire$updatePlayersFast(final QuireTrackerSnapshot snapshot, final ServerPlayer[] playersRaw, final int len) {
              final Entity entity = this.entity;
@@ -17,7 +17,7 @@ index cf81c8d1af25a52fc04148d9c222fb31f9a41305..6e1007ea29e9de06ab9690e5fec8f088
              final double ex = entity.getX();
              final double ey = entity.getY();
              final double ez = entity.getZ();
-@@ -1672,7 +1673,10 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1659,7 +1660,10 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
                  if (visible) {
                      visible = snapshot.noOverrides[s] ? entity.visibleByDefault : player.getBukkitEntity().quire$canSee(entity);
                  }

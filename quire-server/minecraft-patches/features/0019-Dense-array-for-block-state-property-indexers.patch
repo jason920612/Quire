@@ -5,7 +5,7 @@ Subject: [PATCH] Dense array for block state property indexers
 
 
 diff --git a/ca/spottedleaf/moonrise/patches/blockstate_propertyaccess/util/ZeroCollidingReferenceStateTable.java b/ca/spottedleaf/moonrise/patches/blockstate_propertyaccess/util/ZeroCollidingReferenceStateTable.java
-index 6bb4008f2a09f0acd47dc7fd21c5a6d6f2c294fd..959d3f97f39aa630b33267538daf8fa3e12c2d21 100644
+index fc41e96de69d5bab8ae1cffb24a5f43e4a137161..48cdbb77db3af07c4f0d8c5c1d83354eb01b5efb 100644
 --- a/ca/spottedleaf/moonrise/patches/blockstate_propertyaccess/util/ZeroCollidingReferenceStateTable.java
 +++ b/ca/spottedleaf/moonrise/patches/blockstate_propertyaccess/util/ZeroCollidingReferenceStateTable.java
 @@ -14,6 +14,13 @@ import net.minecraft.world.level.block.state.properties.Property;
@@ -22,7 +22,7 @@ index 6bb4008f2a09f0acd47dc7fd21c5a6d6f2c294fd..959d3f97f39aa630b33267538daf8fa3
      private S[] lookup;
      private final Collection<Property<?>> properties;
  
-@@ -48,10 +55,21 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
+@@ -49,10 +56,21 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
  
              currentMultiple *= totalValues;
          }
@@ -45,7 +45,7 @@ index 6bb4008f2a09f0acd47dc7fd21c5a6d6f2c294fd..959d3f97f39aa630b33267538daf8fa3
      }
  
      public long getIndex(final StateHolder<O, S> stateHolder, final Property<?>[] keys, final Comparable<?>[] values) {
-@@ -61,7 +79,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
+@@ -62,7 +80,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
              final Property<?> property = keys[i];
              final Comparable<?> value = values[i];
  
@@ -54,7 +54,7 @@ index 6bb4008f2a09f0acd47dc7fd21c5a6d6f2c294fd..959d3f97f39aa630b33267538daf8fa3
  
              ret += ((long)((PropertyAccess)property).moonrise$getIdFor(value)) * (long)indexer.multiple;
          }
-@@ -95,7 +113,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
+@@ -96,7 +114,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
      }
  
      public <T extends Comparable<T>> T get(final long index, final Property<T> property) {
@@ -63,7 +63,7 @@ index 6bb4008f2a09f0acd47dc7fd21c5a6d6f2c294fd..959d3f97f39aa630b33267538daf8fa3
          if (indexer == null) {
              return null;
          }
-@@ -114,7 +132,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
+@@ -115,7 +133,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
              return null;
          }
  
@@ -72,7 +72,7 @@ index 6bb4008f2a09f0acd47dc7fd21c5a6d6f2c294fd..959d3f97f39aa630b33267538daf8fa3
          if (indexer == null) {
              return null;
          }
-@@ -131,7 +149,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
+@@ -132,7 +150,7 @@ public final class ZeroCollidingReferenceStateTable<O, S> {
      }
  
      public <T extends Comparable<T>> S trySet(final long index, final Property<T> property, final T with, final S dfl) {

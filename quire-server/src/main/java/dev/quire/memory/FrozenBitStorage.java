@@ -137,8 +137,8 @@ public abstract class FrozenBitStorage implements BitStorage {
     }
 
     @Override
-    public final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<it.unimi.dsi.fastutil.shorts.ShortArrayList> moonrise$countEntries() {
-        return this.temporary().moonrise$countEntries();
+    public final java.util.List<ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry> moonrise$countBlocks(final net.minecraft.world.level.chunk.Palette<net.minecraft.world.level.block.state.BlockState> palette) {
+        return this.temporary().moonrise$countBlocks(palette);
     }
 
     protected final SimpleBitStorage temporary() {

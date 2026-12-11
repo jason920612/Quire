@@ -6,10 +6,10 @@ Subject: [PATCH] Entity tracker snapshot of per-player inputs and per-chunk
 
 
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index 170e65213cceee46a06ac10752589d0c1d4ecdbd..c36827c24c84abcd6deb423910a3a80d1dbef814 100644
+index f8728d05daeb5b0be9b96d50adb8f2a713e03b0b..e10d2649b32390ab88d0ac49da5c962bc700cae2 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
-@@ -1093,8 +1093,109 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1053,8 +1053,109 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
          this.iteratingTrackerEntities = false;
      }
  
@@ -119,7 +119,7 @@ index 170e65213cceee46a06ac10752589d0c1d4ecdbd..c36827c24c84abcd6deb423910a3a80d
          try {
              final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = this.trackerEntities;
              final Entity[] trackerEntitiesRaw = trackerEntities.getRawDataUnchecked();
-@@ -1112,6 +1213,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1089,6 +1190,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
              }
          } finally {
              this.iteratingTrackerEntities = false;
@@ -132,7 +132,7 @@ index 170e65213cceee46a06ac10752589d0c1d4ecdbd..c36827c24c84abcd6deb423910a3a80d
          }
      }
      // Paper end - optimise entity tracker
-@@ -1291,6 +1398,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1278,6 +1385,12 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
  
              final ServerPlayer[] playersRaw = players.getRawDataUnchecked();
  
@@ -145,7 +145,7 @@ index 170e65213cceee46a06ac10752589d0c1d4ecdbd..c36827c24c84abcd6deb423910a3a80d
              for (int i = 0, len = players.size(); i < len; ++i) {
                  final ServerPlayer player = playersRaw[i];
                  this.updatePlayer(player);
-@@ -1405,6 +1518,55 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1392,6 +1505,55 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
              }
          }
  

@@ -13,8 +13,8 @@ import net.minecraft.world.level.levelgen.densityfunction.DensitySamplerSet;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.DfRewriteRule;
 import net.minecraft.world.level.levelgen.densityfunction.generator.SimpleDensityFunction;
-import net.minecraft.world.level.levelgen.densityfunction.op.InterpolatedFunction;
 import net.minecraft.world.level.levelgen.densityfunction.op.RangeChoiceFunction;
+import net.minecraft.world.level.levelgen.densityfunction.op.upscale.UpscaleFunction;
 
 /**
  * Proves, per chunk, the height above which the final density is negative for every block, so the density of those
@@ -159,9 +159,9 @@ public final class SkyBound {
 
         DensityFunction outer(final DensityFunction function) {
             final DensityFunction f = inline(function);
-            if (f instanceof InterpolatedFunction interpolated) {
-                this.cells(interpolated);
-                return this.inner(interpolated.input());
+            if (f instanceof UpscaleFunction upscale) {
+                this.cells(upscale);
+                return this.inner(upscale.input());
             }
             if (f == SimpleDensityFunction.BEARDIFIER) {
                 return new Fixed(Interval.ofExact(0.0F));
@@ -184,9 +184,9 @@ public final class SkyBound {
                     return slot;
                 });
             }
-            if (f instanceof InterpolatedFunction interpolated) {
-                this.cells(interpolated);
-                return this.inner(interpolated.input());
+            if (f instanceof UpscaleFunction upscale) {
+                this.cells(upscale);
+                return this.inner(upscale.input());
             }
             if (f instanceof RangeChoiceFunction(DensityFunction input, float min, float max, DensityFunction whenIn, DensityFunction whenOut)) {
                 return new Choice(this.inner(input), min, max, this.inner(whenIn), this.inner(whenOut));
@@ -194,11 +194,21 @@ public final class SkyBound {
             return f.rewriteChildren(this::inner);
         }
 
-        void cells(final InterpolatedFunction interpolated) {
+        private static boolean isConvexTwoPoint(final UpscaleFunction.Mode mode) {
+            return mode == UpscaleFunction.Mode.NEAREST_NEIGHBOR
+                || mode == UpscaleFunction.Mode.INTERPOLATE_LINEAR
+                || mode == UpscaleFunction.Mode.INTERPOLATE_COSINE;
+        }
+
+        void cells(final UpscaleFunction upscale) {
+            if (!isConvexTwoPoint(upscale.x().mode()) || !isConvexTwoPoint(upscale.y().mode()) || !isConvexTwoPoint(upscale.z().mode())
+                || upscale.x().cellSize() != upscale.z().cellSize()) {
+                throw new Abort(); // only 2-point convex upscaling on a uniform XZ grid is bounded by cell corners
+            }
             if (this.cellXz == -1) {
-                this.cellXz = interpolated.cellSizeXz();
-                this.cellY = interpolated.cellSizeY();
-            } else if (this.cellXz != interpolated.cellSizeXz() || this.cellY != interpolated.cellSizeY()) {
+                this.cellXz = upscale.x().cellSize();
+                this.cellY = upscale.y().cellSize();
+            } else if (this.cellXz != upscale.x().cellSize() || this.cellY != upscale.y().cellSize()) {
                 throw new Abort(); // the proof is made on one corner grid
             }
         }

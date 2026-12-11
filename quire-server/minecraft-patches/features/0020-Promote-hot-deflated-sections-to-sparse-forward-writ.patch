@@ -6,10 +6,10 @@ Subject: [PATCH] Promote hot deflated sections to sparse; forward writers to
 
 
 diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
-index 84d3fd8f9cf0b96dd516828944ce2e1e55b65e89..9e0feadb57750749145d845fe54d928dfdea39f2 100644
+index 5bef561c3a7ed07d9d735fef9271e5fe9a8bda57..c0efc67442c361b2ee1b5e72157a8d5eb6e9a877 100644
 --- a/net/minecraft/world/level/chunk/PalettedContainer.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainer.java
-@@ -35,9 +35,14 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+@@ -36,9 +36,14 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
      private boolean quireEncoding; // a snapshot is being encoded off-thread
  
      @Override
@@ -25,8 +25,8 @@ index 84d3fd8f9cf0b96dd516828944ce2e1e55b65e89..9e0feadb57750749145d845fe54d928d
 -        final PalettedContainer.Data<T> current = this.data;
          if (current.storage == compressed) {
              final PalettedContainer.Data<T> inflated = new PalettedContainer.Data<>(current.configuration, live, current.palette);
-             this.updateData(inflated);
-@@ -54,6 +59,25 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+             this.data = inflated;
+@@ -54,6 +59,24 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
          return live;
      }
  
@@ -43,7 +43,6 @@ index 84d3fd8f9cf0b96dd516828944ce2e1e55b65e89..9e0feadb57750749145d845fe54d928d
 +        }
 +        frozen.successor = sparse;
 +        final PalettedContainer.Data<T> promoted = new PalettedContainer.Data<>(current.configuration, sparse, current.palette);
-+        this.updateData(promoted);
 +        this.data = promoted;
 +        dev.quire.memory.SectionCompression.PROMOTED.increment();
 +        return sparse.peek(index);
@@ -52,7 +51,7 @@ index 84d3fd8f9cf0b96dd516828944ce2e1e55b65e89..9e0feadb57750749145d845fe54d928d
      /** Read-only access for bulk scanners (lighting): never inflates a compressed container. */
      public T quire$peek(final int x, final int y, final int z) {
          return this.quire$peek(this.strategy.getIndex(x, y, z));
-@@ -125,6 +149,31 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+@@ -124,6 +147,30 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
          return this.data.storage instanceof SimpleBitStorage storage ? storage : null;
      }
  
@@ -76,7 +75,6 @@ index 84d3fd8f9cf0b96dd516828944ce2e1e55b65e89..9e0feadb57750749145d845fe54d928d
 +        dev.quire.memory.SectionCompression.COMPRESSED.increment();
 +        dev.quire.memory.SectionCompression.PACKED_BYTES.add(frozen.packedBytes());
 +        final PalettedContainer.Data<T> compressed = new PalettedContainer.Data<>(current.configuration, frozen, current.palette);
-+        this.updateData(compressed);
 +        this.data = compressed;
 +        return true;
 +    }

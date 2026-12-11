@@ -6,7 +6,7 @@ Subject: [PATCH] Hash-free sent-chunk grid, waypoint flush fast paths,
 
 
 diff --git a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
-index 1f24074a425f10e8f2e411c881f1085ea1e98b8d..9ef245ff39a48f2c9e02b382dad8bcbfb461f0bb 100644
+index 6e713494a931c57cf5c81de2ea302b6adf5cdffc..fffdb7255886c4113d8cc56b196101a5c8c527ee 100644
 --- a/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
 +++ b/ca/spottedleaf/moonrise/common/misc/NearbyPlayers.java
 @@ -72,6 +72,11 @@ public final class NearbyPlayers {
@@ -45,7 +45,7 @@ index 1f24074a425f10e8f2e411c881f1085ea1e98b8d..9ef245ff39a48f2c9e02b382dad8bcbf
  
              final int idx = type.ordinal();
              final ReferenceList<ServerPlayer> list = this.players[idx];
-@@ -205,6 +213,7 @@ public final class NearbyPlayers {
+@@ -206,6 +214,7 @@ public final class NearbyPlayers {
  
          public void removePlayer(final ServerPlayer player, final NearbyMapType type) {
              ++this.updateCount;
@@ -54,7 +54,7 @@ index 1f24074a425f10e8f2e411c881f1085ea1e98b8d..9ef245ff39a48f2c9e02b382dad8bcbf
              final int idx = type.ordinal();
              final ReferenceList<ServerPlayer> list = this.players[idx];
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-index c4aa01cd283d871557b9a45e53d846f3babf99a5..6d6732cd353906afd351c08addce75e6dc7d8eec 100644
+index 98b092fbd6f1e37ed5affb98c9eecdca79ecf4bd..e1d7f3a80a4ba9bf9b6995d5cd4fa616764a3229 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 @@ -283,7 +283,7 @@ public final class RegionizedPlayerChunkLoader {
@@ -105,10 +105,10 @@ index c4aa01cd283d871557b9a45e53d846f3babf99a5..6d6732cd353906afd351c08addce75e6
                  return;
              }
              this.sendUnloadChunkRaw(chunkX, chunkZ);
-@@ -1113,7 +1129,7 @@ public final class RegionizedPlayerChunkLoader {
-                 // the dist <= view check
-                 final boolean sendChunk = (squareDistance <= (sendViewDistance + 1))
-                     && wantChunkLoaded(currentChunkX, currentChunkZ, chunkX, chunkZ, sendViewDistance);
+@@ -1105,7 +1121,7 @@ public final class RegionizedPlayerChunkLoader {
+ 
+                 // wantChunkSent already limits the send area to sendViewDistance + 1 (Vanilla's outer ring)
+                 final boolean sendChunk = wantChunkSent(currentChunkX, currentChunkZ, chunkX, chunkZ, sendViewDistance);
 -                final boolean sentChunk = sendChunk ? this.sentChunks.contains(chunk) : this.sentChunks.remove(chunk);
 +                final boolean sentChunk = sendChunk ? this.sentChunks.contains(chunk) : this.quire$removeSent(chunk); // Quire - bit grid
  
@@ -240,10 +240,10 @@ index d8db8894324276eb3ec58b4883c5635b44c57847..3ffd7a25a12e554e7228dcffaf504a79
  
      @Override
 diff --git a/net/minecraft/server/level/ChunkMap.java b/net/minecraft/server/level/ChunkMap.java
-index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31f9a41305 100644
+index e10d2649b32390ab88d0ac49da5c962bc700cae2..2fdf6d35088b0d7bf22cf8db7cd4a8c9769ac028 100644
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
-@@ -238,12 +238,85 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -226,12 +226,85 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
      }
  
      // Paper start - Optional per player mob spawns
@@ -329,7 +329,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
          final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange =
              this.level.moonrise$getNearbyPlayers().getPlayers(entity.chunkPosition(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
          if (inRange == null) {
-@@ -262,6 +335,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -250,6 +323,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
              return;
          }
          int idx = mobCategory.ordinal();
@@ -337,7 +337,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
          final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange =
              this.level.moonrise$getNearbyPlayers().getPlayersByChunk(chunkX, chunkZ, ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
          if (inRange == null) {
-@@ -1106,6 +1180,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1066,6 +1140,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
          boolean[] noOverrides = new boolean[64];
          ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData[] loaders = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData[64];
          net.minecraft.server.network.ServerGamePacketListenerImpl[] connections = new net.minecraft.server.network.ServerGamePacketListenerImpl[64];
@@ -346,7 +346,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
          int count;
          final it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<long[]> chunkSent = new it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap<>();
          int words;
-@@ -1122,6 +1198,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1082,6 +1158,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
                  this.noOverrides = new boolean[cap];
                  this.loaders = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData[cap];
                  this.connections = new net.minecraft.server.network.ServerGamePacketListenerImpl[cap];
@@ -355,7 +355,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
              }
              for (int i = 0; i < n; ++i) {
                  final ServerPlayer player = players.get(i);
-@@ -1134,6 +1212,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1094,6 +1172,8 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
                  this.noOverrides[i] = player.getBukkitEntity().quire$hasNoVisibilityOverrides();
                  this.loaders[i] = ((ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer)player).moonrise$getChunkLoader();
                  this.connections[i] = player.connection;
@@ -364,7 +364,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
              }
              for (int i = n; i < this.count; ++i) {
                  this.players[i] = null;
-@@ -1162,7 +1242,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1122,7 +1202,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
                  return (bits[this.words + word] & mask) != 0L;
              }
              final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData loader = this.loaders[slot];
@@ -373,16 +373,16 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
              bits[word] |= mask;
              if (sent) {
                  bits[this.words + word] |= mask;
-@@ -1370,7 +1450,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
-         private final Entity entity;
+@@ -1357,7 +1437,7 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
          private final int range;
          private SectionPos lastSectionPos;
+         private boolean sectionPosChanged;
 -        public final Set<ServerPlayerConnection> seenBy = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>(); // Paper - Perf: optimise map impl
 +        public final Set<ServerPlayerConnection> seenBy = new dev.quire.util.HashedReferenceSet<>(); // Paper - Perf: optimise map impl // Quire - hashed membership
  
          // Paper start - optimise entity tracker
          private long lastChunkUpdate = -1L;
-@@ -1411,12 +1491,21 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1398,12 +1478,21 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
  
              if (lastChunkUpdate != currChunkUpdate || lastTrackedChunk != chunk) {
                  // need to purge any players possible not in the chunk list
@@ -408,7 +408,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
              }
          }
  
-@@ -1520,6 +1609,17 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1507,6 +1596,17 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
  
          // Quire start - tracker snapshot: same decision as updatePlayer, evaluated from the snapshot; any change of
          // tracking state (start or stop tracking) is delegated to updatePlayer, which re-evaluates from live state
@@ -426,7 +426,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
          private void quire$updatePlayersFast(final QuireTrackerSnapshot snapshot, final ServerPlayer[] playersRaw, final int len) {
              final Entity entity = this.entity;
              final double ex = entity.getX();
-@@ -1532,6 +1632,18 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1519,6 +1619,18 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
              final int chunkZ = entity.chunkPosition().z();
              final long chunkKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
              long[] chunkBits = null;
@@ -445,7 +445,7 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
              for (int i = 0; i < len; ++i) {
                  final ServerPlayer player = playersRaw[i];
                  if (player == entity) {
-@@ -1554,12 +1666,13 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
+@@ -1541,12 +1653,13 @@ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerP
                      if (chunkBits == null) {
                          chunkBits = snapshot.chunkBits(chunkKey);
                      }
@@ -462,10 +462,10 @@ index c36827c24c84abcd6deb423910a3a80d1dbef814..cf81c8d1af25a52fc04148d9c222fb31
                      this.updatePlayer(player);
                  }
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index be87e8d4d4797241f2e9b541b49310da502c81e9..2dc1784c2590e99e08d8e762622f08f82bc55471 100644
+index d3d10d29b3bb492567727d5209e002b91f6492c6..ce8026f0dca2fe73f881d1fef0c20e244f670c63 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -613,6 +613,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -612,6 +612,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
          NaturalSpawner.SpawnState spawnCookie;
          if ((this.spawnFriendlies || this.spawnEnemies) && this.level.paperConfig().entities.spawning.perPlayerMobSpawns) { // don't count mobs when animals and monsters are disabled
              // re-set mob counts
@@ -474,10 +474,10 @@ index be87e8d4d4797241f2e9b541b49310da502c81e9..2dc1784c2590e99e08d8e762622f08f8
                  // Paper start - per player mob spawning backoff
                  for (int j = 0; j < ServerPlayer.MOBCATEGORY_TOTAL_ENUMS; j++) {
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 609d80fd53d1f50bf75229929122949e7e82efbf..e45a9f3f80a9d7e24e21836769f1c627b9294bd4 100644
+index 717abecfaa5d7bbcdd82eb6d6450764af0808ae4..5032e6add2322d374d06600faba7429833636e80 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -214,7 +214,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+@@ -218,7 +218,8 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
      public int quireWaypointSlot = -1; // Quire - waypoint flush snapshot slot (ServerWaypointManager)
      public int quireTrackSlot = -1; // Quire - entity tracker snapshot slot (ChunkMap)
      // Quire start - waypoint skip bookkeeping (ServerWaypointManager)
@@ -616,7 +616,7 @@ index 5c5af83fc92d7e16cb49b41cd8c7db129e7a1efa..40ce8e81a23eb0622798277e2616c01e
  
          // Same as the live Sets.difference view: re-checked after the updates above
 diff --git a/net/minecraft/world/level/NaturalSpawner.java b/net/minecraft/world/level/NaturalSpawner.java
-index 06c63a3429d010546c8b9de610cbae7bf6bb6935..512133f03a29042169f5dac14171c31513cf0726 100644
+index 33633872caf02e0f69451c3f9a7e87bbab6f74ec..80642868dde3362f05c3dfd8f2d61cd1ba350f0d 100644
 --- a/net/minecraft/world/level/NaturalSpawner.java
 +++ b/net/minecraft/world/level/NaturalSpawner.java
 @@ -150,12 +150,18 @@ public final class NaturalSpawner {

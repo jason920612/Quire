@@ -9,10 +9,10 @@ flush where no pair can be ignored, cannot change any connection and is
 skipped (verify with -Dquire.waypoints.verify).
 
 diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
-index 53ff045a38eae1180d59b2edcf6815e33ec7ac8e..609d80fd53d1f50bf75229929122949e7e82efbf 100644
+index 16e1dcbdb9e85d15275d993676b1e665bf248c93..717abecfaa5d7bbcdd82eb6d6450764af0808ae4 100644
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -211,6 +211,12 @@ import org.jspecify.annotations.Nullable;
+@@ -215,6 +215,12 @@ import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
  public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer { // Paper - rewrite chunk system

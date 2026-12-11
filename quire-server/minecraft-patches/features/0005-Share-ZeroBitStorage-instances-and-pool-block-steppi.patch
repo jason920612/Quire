@@ -7,7 +7,7 @@ Subject: [PATCH] Share ZeroBitStorage instances and pool block-stepping
 ZeroBitStorage is stateless (copy() already returned this). forEachBlockIntersectedBetween allocated a LongOpenHashSet per moving entity per tick.
 
 diff --git a/net/minecraft/util/ZeroBitStorage.java b/net/minecraft/util/ZeroBitStorage.java
-index a6b5e56465a867a830a920cb4745ee85190b2f0a..90ada4f71dc57b84ead289e934c9ab7493fa17ec 100644
+index 6111ecdfaac7c003859040d49d91cc7413ad9482..6169efffe62bcc543e6b614e5360d7bf010f30ef 100644
 --- a/net/minecraft/util/ZeroBitStorage.java
 +++ b/net/minecraft/util/ZeroBitStorage.java
 @@ -12,6 +12,15 @@ public class ZeroBitStorage implements BitStorage {
@@ -27,7 +27,7 @@ index a6b5e56465a867a830a920cb4745ee85190b2f0a..90ada4f71dc57b84ead289e934c9ab74
      public final int getAndSet(final int index, final int value) { // Paper - Perf: Optimize SimpleBitStorage
          //Validate.inclusiveBetween(0L, this.size - 1, index); // Paper - Perf: Optimize SimpleBitStorage
 diff --git a/net/minecraft/world/level/BlockGetter.java b/net/minecraft/world/level/BlockGetter.java
-index 2a4c928281c7e455d6f210aeb599881855d328f8..0d9a1b659833a8f101c5e46af40ada33b91f8ad2 100644
+index 2339fdafca6287ecf5f1cca77cc1d9a6c60d2bad..7102a10ad49d5278d866904b66144a9ad6338fa4 100644
 --- a/net/minecraft/world/level/BlockGetter.java
 +++ b/net/minecraft/world/level/BlockGetter.java
 @@ -217,7 +217,11 @@ public interface BlockGetter extends LevelHeightAccessor {
@@ -54,10 +54,10 @@ index 2a4c928281c7e455d6f210aeb599881855d328f8..0d9a1b659833a8f101c5e46af40ada33
      }
  
 diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
-index 55037971b2631100ac5fd5fd8157adbbc0604d36..bf5b2e8745f50287ed5628d09a5288ce19cd30da 100644
+index b55561ece7d848f543cf825e96e9972dda0099d8..5c9e6026df2b130d308cd043644b6ac984325193 100644
 --- a/net/minecraft/world/level/chunk/PalettedContainer.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainer.java
-@@ -163,7 +163,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+@@ -179,7 +179,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
          }
  
          BitStorage storage = dataConfiguration.bitsInMemory() == 0
@@ -66,7 +66,7 @@ index 55037971b2631100ac5fd5fd8157adbbc0604d36..bf5b2e8745f50287ed5628d09a5288ce
              : new SimpleBitStorage(dataConfiguration.bitsInMemory(), this.strategy.entryCount());
          Palette<T> palette = dataConfiguration.createPalette(this.strategy, List.of());
          return new PalettedContainer.Data<>(dataConfiguration, storage, palette);
-@@ -315,7 +315,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+@@ -345,7 +345,7 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
          Palette<T> palette;
          if (storedConfiguration.bitsInMemory() == 0) {
              palette = storedConfiguration.createPalette(strategy, paletteEntries);

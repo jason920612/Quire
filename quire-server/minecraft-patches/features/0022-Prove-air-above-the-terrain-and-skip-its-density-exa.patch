@@ -12,7 +12,7 @@ negative density there (verify: -Dquire.gen.verify=true). Section and light
 encoding no longer run while chunks load (they slowed loading ~20%).
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
-index 65c88f21c27082727405fd0ef414737006261b80..c4aa01cd283d871557b9a45e53d846f3babf99a5 100644
+index 14f822f68eb882f7688368709387269e01eaf669..98b092fbd6f1e37ed5affb98c9eecdca79ecf4bd 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/player/RegionizedPlayerChunkLoader.java
 @@ -313,8 +313,20 @@ public final class RegionizedPlayerChunkLoader {
@@ -49,10 +49,10 @@ index 37a0deea7e48991763be56459bda0e742f82646b..b669615d856da79a8aedefba8c23ff39
  
      @Override
 diff --git a/net/minecraft/world/level/chunk/PalettedContainer.java b/net/minecraft/world/level/chunk/PalettedContainer.java
-index 9e0feadb57750749145d845fe54d928dfdea39f2..1f7cd0cbfaec46b0588d4be1be6453f37503760a 100644
+index c0efc67442c361b2ee1b5e72157a8d5eb6e9a877..5d7b3db3e238907948017084ace41403fa74ad1f 100644
 --- a/net/minecraft/world/level/chunk/PalettedContainer.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainer.java
-@@ -543,7 +543,8 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
+@@ -568,7 +568,8 @@ public class PalettedContainer<T> implements PaletteResize<T>, PalettedContainer
  
          // Quire start - section compression: block sections start out compressed (they inflate on first access)
          final PalettedContainer<T> container = new PalettedContainer<>(strategy, storedConfiguration, storage, palette, paletteEntries, defaultValue, presetValues); // Paper - Anti-Xray - Add preset values
@@ -63,10 +63,10 @@ index 9e0feadb57750749145d845fe54d928dfdea39f2..1f7cd0cbfaec46b0588d4be1be6453f3
          }
          return DataResult.success(container);
 diff --git a/net/minecraft/world/level/levelgen/Aquifer.java b/net/minecraft/world/level/levelgen/Aquifer.java
-index 7b53acc0c5f02bc1ae27852b36b6864baa1a72de..1cef10b52eb1bedf1b9cfc1e267a6e00f8768769 100644
+index 98b213b72ab423f34c911eac5f5693d440fa1fb3..584a50014ee969af509c43295e6417f2035cc29d 100644
 --- a/net/minecraft/world/level/levelgen/Aquifer.java
 +++ b/net/minecraft/world/level/levelgen/Aquifer.java
-@@ -42,6 +42,11 @@ public interface Aquifer {
+@@ -43,6 +43,11 @@ public interface Aquifer {
  
      boolean shouldScheduleFluidUpdate();
  
@@ -78,7 +78,7 @@ index 7b53acc0c5f02bc1ae27852b36b6864baa1a72de..1cef10b52eb1bedf1b9cfc1e267a6e00
      record Config(
          DensityFunction barrierNoise,
          DensityFunction fluidLevelFloodednessNoise,
-@@ -116,6 +121,11 @@ public interface Aquifer {
+@@ -128,6 +133,11 @@ public interface Aquifer {
          private final DensitySampler.Bound exclusion;
          private boolean shouldScheduleFluidUpdate;
          private final int skipSamplingAboveY;
@@ -90,7 +90,7 @@ index 7b53acc0c5f02bc1ae27852b36b6864baa1a72de..1cef10b52eb1bedf1b9cfc1e267a6e00
          private final int minGridX;
          private final int minGridY;
          private final int minGridZ;
-@@ -210,7 +220,7 @@ public interface Aquifer {
+@@ -222,7 +232,7 @@ public interface Aquifer {
              }
  
              Aquifer.FluidStatus globalFluid = this.globalFluidPicker.computeFluid(blockX, blockY, blockZ);
@@ -100,12 +100,12 @@ index 7b53acc0c5f02bc1ae27852b36b6864baa1a72de..1cef10b52eb1bedf1b9cfc1e267a6e00
                  return globalFluid.at(blockY);
              }
 diff --git a/net/minecraft/world/level/levelgen/Beardifier.java b/net/minecraft/world/level/levelgen/Beardifier.java
-index 7041d673e6f6b7b629d325fee770e640f75725a1..fdd57de3e8cd4945a7b99952d42b67ddbc37ed59 100644
+index 3e431cc62213d6f09cbc34cfac37f6e1ee9f5fc4..4c4ceb455b4dc5fe89d2ab020017b2b74aeae624 100644
 --- a/net/minecraft/world/level/levelgen/Beardifier.java
 +++ b/net/minecraft/world/level/levelgen/Beardifier.java
-@@ -43,6 +43,11 @@ public class Beardifier implements DensitySampler {
-     private final List<JigsawJunction> junctions;
-     private final @Nullable BoundingBox affectedBox;
+@@ -47,6 +47,11 @@ public class Beardifier implements DensitySampler {
+     private final JigsawJunction[] junctionsArray;
+     // Paper end - optimise chunk generation
  
 +    // Quire - the structure term is exactly zero outside this box
 +    public @Nullable BoundingBox quire$affectedBox() {
@@ -115,22 +115,34 @@ index 7041d673e6f6b7b629d325fee770e640f75725a1..fdd57de3e8cd4945a7b99952d42b67dd
      public static Beardifier forStructuresInChunk(final StructureManager structureManager, final ChunkPos chunkPos) {
          List<StructureStart> structureStarts = structureManager.startsForStructure(
              chunkPos.x(), chunkPos.z(), s -> s.terrainAdaptation() != TerrainAdjustment.NONE
-diff --git a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-index f0529d233b791e226cec469b2efebcffd02c6d58..1fc6c38e5caf0aacf3feab2ca98044fc64b87325 100644
---- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-+++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-@@ -444,7 +444,29 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
-         DensityVolume volume = noiseChunk.volume();
-         DensitySampler.Bound finalDensity = noiseChunk.cachingSamplers().get(this.settings.value().noiseRouter().finalDensity());
+diff --git a/net/minecraft/world/level/levelgen/NoiseChunk.java b/net/minecraft/world/level/levelgen/NoiseChunk.java
+index 46c014a66a7c9e37364a75ccc0469b718ba7cf85..fa9b8a26e57328c41c059819207f0f2a33f79069 100644
+--- a/net/minecraft/world/level/levelgen/NoiseChunk.java
++++ b/net/minecraft/world/level/levelgen/NoiseChunk.java
+@@ -23,6 +23,10 @@ public class NoiseChunk implements AutoCloseable {
+     private final DensityBufferPool bufferPool;
+     private final SamplerContext samplerContext;
+     private final DensitySamplerSet cachingSamplers;
++    // Quire start - sky bound
++    private final DensityVolume sampledVolume;
++    private final int cutIndexY;
++    // Quire end - sky bound
+     private final ScopedDensityBuffer densityBuffer;
+     private final int[] columnMaxYs;
+     private final NoiseColumn mutableColumn;
+@@ -54,16 +58,40 @@ public class NoiseChunk implements AutoCloseable {
+             this.aquifer = Aquifer.createDisabled(globalFluidPicker);
+         }
  
--        try (ScopedDensityBuffer densityBuffer = finalDensity.sampleVolume(volume)) {
 +        // Quire start - sky bound: blocks from cutY up provably have negative final density; their density is not
 +        // computed and the aquifer gets a negative stand-in (above its sampling limit only the sign matters)
 +        int cutY = volume.minBlockY() + volume.sizeY();
-+        if (dev.quire.worldgen.SkyBound.ENABLED && !noiseChunk.quireBlending) {
-+            int proven = dev.quire.worldgen.SkyBound.provenAirFromY(this.settings.value().noiseRouter().finalDensity(), noiseChunk.cachingSamplers(), volume);
-+            int floor = aquifer.quire$skipSamplingAboveY() == Integer.MIN_VALUE ? Integer.MIN_VALUE : aquifer.quire$skipSamplingAboveY() + 1;
-+            final net.minecraft.world.level.levelgen.structure.BoundingBox beardBox = noiseChunk.quireBeardifier == null ? null : noiseChunk.quireBeardifier.quire$affectedBox();
++        final boolean quireBlending = samplerFields.has(net.minecraft.world.level.levelgen.blending.Blender.CONTEXT_KEY);
++        if (dev.quire.worldgen.SkyBound.ENABLED && !quireBlending) {
++            int proven = dev.quire.worldgen.SkyBound.provenAirFromY(finalDensity, this.cachingSamplers, volume);
++            int floor = this.aquifer.quire$skipSamplingAboveY() == Integer.MIN_VALUE ? Integer.MIN_VALUE : this.aquifer.quire$skipSamplingAboveY() + 1;
++            final Beardifier quireBeardifier = samplerFields.get(Beardifier.CONTEXT_KEY);
++            final net.minecraft.world.level.levelgen.structure.BoundingBox beardBox = quireBeardifier == null ? null : quireBeardifier.quire$affectedBox();
 +            if (beardBox != null) {
 +                floor = Math.max(floor, beardBox.maxY() + 1);
 +            }
@@ -140,56 +152,97 @@ index f0529d233b791e226cec469b2efebcffd02c6d58..1fc6c38e5caf0aacf3feab2ca98044fc
 +            rel = rel <= 0 ? 0 : ((rel + 7) / 8) * 8;
 +            cutY = Math.min(volume.minBlockY() + volume.sizeY(), volume.minBlockY() + rel);
 +        }
-+        final DensityVolume sampledVolume = cutY >= volume.minBlockY() + volume.sizeY() ? volume
++        this.sampledVolume = cutY >= volume.minBlockY() + volume.sizeY() ? volume
 +            : new DensityVolume(volume.sizeX(), Math.max(8, cutY - volume.minBlockY()), volume.sizeZ(), volume.minBlockX(), volume.minBlockY(), volume.minBlockZ());
-+        final int cutIndexY = cutY - volume.minBlockY();
++        this.cutIndexY = cutY - volume.minBlockY();
 +        // Quire end - sky bound
 +
-+        try (ScopedDensityBuffer densityBuffer = finalDensity.sampleVolume(sampledVolume); // Quire - sky bound
-+             ScopedDensityBuffer verifyBuffer = dev.quire.worldgen.SkyBound.VERIFY && sampledVolume != volume ? finalDensity.sampleVolume(volume) : null) { // Quire - sky bound
+         try (Zone var17 = profiler.zone("sampleDensityBuffer")) {
+-            this.densityBuffer = this.cachingSamplers.get(finalDensity).sampleVolume(volume);
++            this.densityBuffer = this.cachingSamplers.get(finalDensity).sampleVolume(this.sampledVolume); // Quire - sky bound
+         }
+ 
+-        try (Zone var18 = profiler.zone("findColumnMaxYs")) {
++        try (Zone var18 = profiler.zone("findColumnMaxYs");
++             ScopedDensityBuffer verifyBuffer = dev.quire.worldgen.SkyBound.VERIFY && this.sampledVolume != volume ? this.cachingSamplers.get(finalDensity).sampleVolume(volume) : null) { // Quire - sky bound
+             this.columnMaxYs = new int[volume.sizeX() * volume.sizeZ()];
+ 
              for (int z = 0; z < volume.sizeZ(); z++) {
-                 int blockZ = volume.blockZ(z);
+                 for (int x = 0; x < volume.sizeX(); x++) {
+-                    this.columnMaxYs[x + z * volume.sizeX()] = findColumnMaxY(volume, x, z, this.densityBuffer, this.aquifer);
++                    this.columnMaxYs[x + z * volume.sizeX()] = findColumnMaxY(volume, this.sampledVolume, this.cutIndexY, x, z, this.densityBuffer, verifyBuffer, this.aquifer); // Quire - sky bound
+                 }
+             }
+         }
+@@ -71,12 +99,37 @@ public class NoiseChunk implements AutoCloseable {
+         this.mutableColumn = new NoiseColumn(volume.minBlockY(), volume.sizeY());
+     }
  
-@@ -454,7 +476,17 @@ public final class NoiseBasedChunkGenerator extends ChunkGenerator {
-                     for (int y = volume.sizeY() - 1; y >= 0; y--) {
-                         int blockY = volume.blockY(y);
-                         LevelChunkSection section = chunk.getSection(chunk.getSectionIndex(blockY));
--                        float density = densityBuffer.get(volume.indexUnchecked(x, y, z));
-+                        // Quire start - sky bound
-+                        float density;
-+                        if (y >= cutIndexY) {
-+                            density = -1.0F;
-+                            if (verifyBuffer != null && verifyBuffer.get(volume.indexUnchecked(x, y, z)) > 0.0F) {
-+                                throw new IllegalStateException("Quire sky bound wrong at " + blockX + " " + blockY + " " + blockZ + ": density " + verifyBuffer.get(volume.indexUnchecked(x, y, z)) + ", cut " + cutY);
-+                            }
-+                        } else {
-+                            density = densityBuffer.get(sampledVolume.indexUnchecked(x, y, z));
-+                        }
-+                        // Quire end - sky bound
-                         BlockState state = aquifer.computeSubstance(blockX, blockY, blockZ, density);
-                         if (state == null) {
-                             state = this.settings.value().defaultBlock();
-diff --git a/net/minecraft/world/level/levelgen/NoiseChunk.java b/net/minecraft/world/level/levelgen/NoiseChunk.java
-index f580638bbe729d0706ebc64c0dcfe03f9f593c8e..aa5ddfe310ce40c053d23a3437102ca8dbd1a9cd 100644
---- a/net/minecraft/world/level/levelgen/NoiseChunk.java
-+++ b/net/minecraft/world/level/levelgen/NoiseChunk.java
-@@ -15,6 +15,10 @@ public class NoiseChunk implements AutoCloseable {
-     private final Aquifer aquifer;
-     private final DensityBufferPool bufferPool;
-     private final DensitySamplerSet cachingSamplers;
-+    // Quire start - sky bound: what the density proof needs to know about this chunk
-+    public final @Nullable Beardifier quireBeardifier;
-+    public final boolean quireBlending;
-+    // Quire end
+-    private static int findColumnMaxY(final DensityVolume volume, final int x, final int z, final ScopedDensityBuffer densityBuffer, final Aquifer aquifer) {
++    private static int findColumnMaxY(
++        final DensityVolume volume,
++        final DensityVolume sampledVolume,
++        final int cutIndexY,
++        final int x,
++        final int z,
++        final ScopedDensityBuffer densityBuffer,
++        final @Nullable ScopedDensityBuffer verifyBuffer,
++        final Aquifer aquifer
++    ) {
+         int blockX = volume.blockX(x);
+         int blockZ = volume.blockZ(z);
+-        int index = volume.indexUnchecked(x, volume.sizeY() - 1, z);
++        // Quire start - sky bound
++        int topStart = volume.sizeY() - 1;
++        for (int y = topStart; y >= cutIndexY; y--) {
++            int blockY = volume.blockY(y);
++            if (verifyBuffer != null && verifyBuffer.get(volume.indexUnchecked(x, y, z)) > 0.0F) {
++                throw new IllegalStateException("Quire sky bound wrong at " + blockX + " " + blockY + " " + blockZ + ": density " + verifyBuffer.get(volume.indexUnchecked(x, y, z)) + ", cut " + (volume.minBlockY() + cutIndexY));
++            }
++            BlockState noiseBlock = aquifer.computeSubstance(blockX, blockY, blockZ, -1.0F);
++            if (noiseBlock != NoiseColumn.AIR) {
++                return y;
++            }
++        }
++        int startY = Math.min(topStart, cutIndexY - 1);
++        if (startY < 0) {
++            return -1;
++        }
++        int index = sampledVolume.indexUnchecked(x, startY, z);
  
-     public NoiseChunk(
-         final RandomState randomState,
-@@ -26,6 +30,8 @@ public class NoiseChunk implements AutoCloseable {
-     ) {
-         this.randomState = randomState;
-         this.volume = volume;
-+        this.quireBeardifier = beardifier; // Quire
-+        this.quireBlending = !blender.isEmpty(); // Quire
-         this.bufferPool = randomState.acquireDensityBufferPool();
-         ContextMap.Builder samplerUserFields = ContextMap.builder().set(Beardifier.CONTEXT_KEY, beardifier);
-         if (!blender.isEmpty()) {
+-        for (int y = volume.sizeY() - 1; y >= 0; y--) {
++        for (int y = startY; y >= 0; y--) {
+             int blockY = volume.blockY(y);
+             float density = densityBuffer.get(index--);
+             BlockState noiseBlock = aquifer.computeSubstance(blockX, blockY, blockZ, density);
+@@ -84,6 +137,7 @@ public class NoiseChunk implements AutoCloseable {
+                 return y;
+             }
+         }
++        // Quire end - sky bound
+ 
+         return -1;
+     }
+@@ -114,11 +168,12 @@ public class NoiseChunk implements AutoCloseable {
+         column.surfaceGradientZ = this.getColumnMaxY(x, Math.min(z + 1, this.volume.sizeZ() - 1)) - this.getColumnMaxY(x, Math.max(z - 1, 0));
+         int blockX = this.volume.blockX(x);
+         int blockZ = this.volume.blockZ(z);
+-        int densityIndex = this.volume.indexUnchecked(x, 0, z);
++        // Quire start - sky bound
++        int densityIndex = this.cutIndexY > 0 ? this.sampledVolume.indexUnchecked(x, 0, z) : 0;
+ 
+         for (int y = 0; y <= maxY; y++) {
+             int blockY = this.volume.blockY(y);
+-            float density = this.densityBuffer.get(densityIndex++);
++            float density = y >= this.cutIndexY ? -1.0F : this.densityBuffer.get(densityIndex++);
+             BlockState noiseBlock = this.aquifer.computeSubstance(blockX, blockY, blockZ, density);
+             if (noiseBlock != NoiseColumn.AIR) {
+                 column.blocks[y] = noiseBlock;
+@@ -127,6 +182,7 @@ public class NoiseChunk implements AutoCloseable {
+                 }
+             }
+         }
++        // Quire end - sky bound
+ 
+         return column;
+     }

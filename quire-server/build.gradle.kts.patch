@@ -1,6 +1,14 @@
 --- a/paper-server/build.gradle.kts
 +++ b/paper-server/build.gradle.kts
-@@ -22,6 +22,17 @@
+@@ -8,7 +8,6 @@
+     `maven-publish`
+     idea
+     id("io.papermc.paperweight.core")
+-    id("io.papermc.paperweight.paper-checkstyle")
+     id("io.papermc.fill.gradle") version "1.0.14"
+ }
+ 
+@@ -23,15 +22,22 @@
      minecraftVersion = providers.gradleProperty("mcVersion")
      gitFilePatches = false
  
@@ -15,14 +23,22 @@
 +
 +    activeFork = quire
 +
-     updatingMinecraft {
-         //oldPaperCommit = "e5fe71723e2ffde7cc9fafc085ac3bb73e63175e"
-     }
-@@ -86,7 +97,20 @@
-     }
+     //updatingMinecraft {
+     //    oldPaperCommit = "26e0e6344fe7625e70cdf32b89e7aea11d6fb3b2"
+     //}
  }
  
--val log4jPlugins = sourceSets.create("log4jPlugins")
+-paperCheckstyle {
+-    directoriesToSkipFile = layout.projectDirectory.file(".checkstyle/ignored_directories.txt")
+-}
+-
+ tasks.generateDevelopmentBundle {
+     libraryRepositories.addAll(
+         "https://repo.maven.apache.org/maven2/",
+@@ -92,6 +98,17 @@
+ }
+ 
+ 
 +sourceSets {
 +    main {
 +        java { srcDir("../paper-server/src/main/java") }
@@ -34,23 +50,20 @@
 +    }
 +}
 +
-+val log4jPlugins = sourceSets.create("log4jPlugins") {
-+    java { srcDir("../paper-server/src/log4jPlugins/java") }
-+}
- configurations.named(log4jPlugins.compileClasspathConfigurationName) {
-     extendsFrom(configurations.compileClasspath.get())
- }
-@@ -109,7 +133,7 @@
+ configurations.consumable("runtimeConfiguration") {
+     attributes.attribute(Usage.USAGE_ATTRIBUTE, objects.named(Usage.JAVA_RUNTIME))
+     extendsFrom(configurations.getByName(sourceSets.main.get().runtimeElementsConfigurationName))
+@@ -109,7 +126,7 @@
  }
  
  dependencies {
 -    implementation(project(":paper-api"))
 +    implementation(project(":quire-api"))
-     implementation(platform("ca.spottedleaf.leafpile:bom:1.2.4"))
+     implementation(platform("ca.spottedleaf.leafpile:bom:1.3.3"))
      implementation("ca.spottedleaf.leafpile:common")
      implementation("ca.spottedleaf.leafpile:concurrentutil")
-@@ -249,7 +273,7 @@
-     jvmArgumentProviders.add(provider)
+@@ -226,7 +243,7 @@
+     )
  }
  
 -val generatedDir: java.nio.file.Path = layout.projectDirectory.dir("src/generated/java").asFile.toPath()

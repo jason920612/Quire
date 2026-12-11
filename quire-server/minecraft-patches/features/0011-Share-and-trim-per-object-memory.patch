@@ -9,7 +9,7 @@ trigger keys and structure template positions, and start small chunk
 holder and entity slice maps.
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
-index 5b7ed8e5067683143c99473a126e17baa531903c..943d71dc2c72d65047e69fde39640c5903041a72 100644
+index 86cf7bd1d56210b1fdf09a23121020210b571af7..f739ac240d5aae5667bc74e0d7e25009e43537ed 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/ChunkEntitySlices.java
 @@ -76,8 +76,8 @@ public final class ChunkEntitySlices {
@@ -24,10 +24,10 @@ index 5b7ed8e5067683143c99473a126e17baa531903c..943d71dc2c72d65047e69fde39640c59
          this.status = status;
          this.chunkData = chunkData;
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
-index 7a0006f9b56d1e43b06f9f7452e1b5bb0ec53e72..2ba534e68ca0c8d45ae6995d2e1f77d87726ee80 100644
+index fbd881c0c96c940223614c7e07847555ab7b63f7..79af331c4172156e969e96d6d700ae29f2dede31 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/scheduling/NewChunkHolder.java
-@@ -508,7 +508,7 @@ public final class NewChunkHolder {
+@@ -513,7 +513,7 @@ public final class NewChunkHolder {
      /**
       * map of ChunkHolder -> Required Status for this chunk
       */
@@ -36,7 +36,7 @@ index 7a0006f9b56d1e43b06f9f7452e1b5bb0ec53e72..2ba534e68ca0c8d45ae6995d2e1f77d8
  
      public void addGenerationBlockingNeighbour(final NewChunkHolder neighbour) {
          this.neighboursBlockingGenTask.add(neighbour);
-@@ -1326,7 +1326,7 @@ public final class NewChunkHolder {
+@@ -1337,7 +1337,7 @@ public final class NewChunkHolder {
          return this.requestedGenStatus;
      }
  
@@ -45,7 +45,7 @@ index 7a0006f9b56d1e43b06f9f7452e1b5bb0ec53e72..2ba534e68ca0c8d45ae6995d2e1f77d8
  
      void addStatusConsumer(final ChunkStatus status, final Consumer<ChunkAccess> consumer) {
          this.statusWaiters.computeIfAbsent(status, (final ChunkStatus keyInMap) -> {
-@@ -1361,7 +1361,7 @@ public final class NewChunkHolder {
+@@ -1372,7 +1372,7 @@ public final class NewChunkHolder {
          }, Priority.HIGHEST);
      }
  
@@ -55,10 +55,10 @@ index 7a0006f9b56d1e43b06f9f7452e1b5bb0ec53e72..2ba534e68ca0c8d45ae6995d2e1f77d8
      void addFullStatusConsumer(final FullChunkStatus status, final Consumer<LevelChunk> consumer) {
          this.fullStatusWaiters.computeIfAbsent(status, (final FullChunkStatus keyInMap) -> {
 diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
-index e70701663abd6f19a506690167d80f0dceab8000..bb2c68ec02e1831faa73bbf4cf1feda399aba06f 100644
+index 50d7dfbc7865a4a55ef1b2bad58e33189f92b0c1..dcd994aca320eaafca8f202ebb36a65fe326c7ea 100644
 --- a/net/minecraft/server/PlayerAdvancements.java
 +++ b/net/minecraft/server/PlayerAdvancements.java
-@@ -237,7 +237,7 @@ public class PlayerAdvancements {
+@@ -245,7 +245,7 @@ public class PlayerAdvancements {
              for (Entry<String, Criterion<?>> entry : holder.value().criteria().entrySet()) {
                  CriterionProgress criterionProgress = advancementProgress.getCriterion(entry.getKey());
                  if (criterionProgress != null && !criterionProgress.isDone()) {
@@ -67,7 +67,7 @@ index e70701663abd6f19a506690167d80f0dceab8000..bb2c68ec02e1831faa73bbf4cf1feda3
                  }
              }
          }
-@@ -361,4 +361,8 @@ public class PlayerAdvancements {
+@@ -369,4 +369,8 @@ public class PlayerAdvancements {
  
      public record TriggerInstanceKey(AdvancementHolder advancement, String criterion) {
      }
@@ -77,7 +77,7 @@ index e70701663abd6f19a506690167d80f0dceab8000..bb2c68ec02e1831faa73bbf4cf1feda3
 +    private static final com.google.common.collect.Interner<PlayerAdvancements.TriggerInstanceKey> QUIRE_TRIGGER_KEYS = com.google.common.collect.Interners.newWeakInterner();
  }
 diff --git a/net/minecraft/world/level/chunk/LevelChunkSection.java b/net/minecraft/world/level/chunk/LevelChunkSection.java
-index dc0270de6d13b7b6fc5de463fab05e9cca842480..c1670a9e1d8362c47b8b00c5c73b8f7b0fb1f168 100644
+index c7791b704bb9e293edfa23c323ddd0bcdf60393b..6eff6f1db2dad3989d57a7c9861f5a668bd84f8b 100644
 --- a/net/minecraft/world/level/chunk/LevelChunkSection.java
 +++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
 @@ -28,7 +28,18 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
@@ -128,7 +128,7 @@ index dc0270de6d13b7b6fc5de463fab05e9cca842480..c1670a9e1d8362c47b8b00c5c73b8f7b
  
          if (this.maybeHas((final BlockState state) -> !state.isAir())) {
              final PalettedContainer.Data<BlockState> data = this.states.data;
-@@ -234,14 +246,12 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
+@@ -232,14 +244,12 @@ public class LevelChunkSection implements ca.spottedleaf.moonrise.patches.block_
                      final short[] raw = coordinates.elements();
                      final int rawLen = raw.length;
  
@@ -139,18 +139,18 @@ index dc0270de6d13b7b6fc5de463fab05e9cca842480..c1670a9e1d8362c47b8b00c5c73b8f7b
 +                    // Quire - no over-allocation: addAllDistinct sizes the list exactly
  
                      java.util.Objects.checkFromToIndex(0, paletteCount, raw.length);
--                    for (int i = 0; i < paletteCount; ++i) {
--                        tickingBlocks.add(raw[i]);
+-                    for (int k = 0; k < paletteCount; ++k) {
+-                        tickingBlocks.add(raw[k]);
 -                    }
 +                    tickingBlocks.addAllDistinct(raw, paletteCount); // Quire - list was cleared, palette entries cover disjoint positions
                  }
  
                  final FluidState fluid = state.getFluidState();
 diff --git a/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java b/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
-index 43cb206216179cde09ee340b69b77b8b8848940b..e87011e2919a8d3e6264cfaf21e540db6c8974ee 100644
+index dfa16c4b9f1ff3c1902922921bb4991776c2b9c9..de889023cf1dd70c34a17ab7fced6486b1a6859a 100644
 --- a/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
 +++ b/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
-@@ -768,6 +768,25 @@ public class StructureTemplate {
+@@ -790,6 +790,25 @@ public class StructureTemplate {
          // CraftBukkit end
      }
  
@@ -176,8 +176,8 @@ index 43cb206216179cde09ee340b69b77b8b8848940b..e87011e2919a8d3e6264cfaf21e540db
      private void loadPalette(final HolderGetter<Block> blockLookup, final ListTag paletteList, final ListTag blockList) {
          StructureTemplate.SimplePalette palette = new StructureTemplate.SimplePalette();
  
-@@ -780,7 +799,7 @@ public class StructureTemplate {
-         List<StructureTemplate.StructureBlockInfo> otherBlocksList = Lists.newArrayList();
+@@ -802,7 +821,7 @@ public class StructureTemplate {
+         List<StructureTemplate.StructureBlockInfo> otherBlocksList = new ArrayList<>();
          blockList.compoundStream().forEach(blockTag -> {
              ListTag posTag = blockTag.getListOrEmpty("pos");
 -            BlockPos pos = new BlockPos(posTag.getIntOr(0, 0), posTag.getIntOr(1, 0), posTag.getIntOr(2, 0));
@@ -223,10 +223,10 @@ index f4a30761483c4032b5942f84df7706b10976cb5d..e4092bff0d478e939dbc2fdc569d7e2b
  
      protected Node getNode(final BlockPos pos) {
 diff --git a/net/minecraft/world/level/pathfinder/PathFinder.java b/net/minecraft/world/level/pathfinder/PathFinder.java
-index b903ae067130b460fca782fa8f37e9405670eeee..1b0c331033bacf80c085adac7104a7655070ac0e 100644
+index 1239e056e81c4ca9b07158a1482e4bc8ba832352..1804a6c718709ecc533e81f3eef04e2ffed31932 100644
 --- a/net/minecraft/world/level/pathfinder/PathFinder.java
 +++ b/net/minecraft/world/level/pathfinder/PathFinder.java
-@@ -63,6 +63,7 @@ public class PathFinder {
+@@ -62,6 +62,7 @@ public class PathFinder {
          // Paper end - Perf: remove streams and optimize collection
          Path path = this.findPath(from, tos, maxPathLength, reachRange, maxVisitedNodesMultiplier);
          this.nodeEvaluator.done();
@@ -235,10 +235,10 @@ index b903ae067130b460fca782fa8f37e9405670eeee..1b0c331033bacf80c085adac7104a765
      }
  
 diff --git a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
-index 7beeebdf6ddef8114ff8f56f438776c4daf1aa3e..5eb2bb21332de92cc14336ad3a3ce8f32736fdb6 100644
+index a9e7796af68a85a90dbc6ef7abef264186b97a55..38e45b63b4b5f155f2f6f40f6dd58c06809ecc50 100644
 --- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 +++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
-@@ -45,6 +45,10 @@ public class WalkNodeEvaluator extends NodeEvaluator {
+@@ -42,6 +42,10 @@ public class WalkNodeEvaluator extends NodeEvaluator {
          this.mob.onPathfindingDone();
          this.pathTypesByPosCacheByMob.clear();
          this.collisionCache.clear();
@@ -250,7 +250,7 @@ index 7beeebdf6ddef8114ff8f56f438776c4daf1aa3e..5eb2bb21332de92cc14336ad3a3ce8f3
      }
  
 diff --git a/net/minecraft/world/phys/shapes/VoxelShape.java b/net/minecraft/world/phys/shapes/VoxelShape.java
-index cbf479b7337a78b9980926b8ba984c4546bf9c3d..b3edb087a7fd3e5d3dab3d45361642a375e4ca77 100644
+index 105a43959d7d81829f10fc01746257dde12e23b9..6edd4cab82d4b335ac618c8f9964c5d51b324172 100644
 --- a/net/minecraft/world/phys/shapes/VoxelShape.java
 +++ b/net/minecraft/world/phys/shapes/VoxelShape.java
 @@ -160,7 +160,7 @@ public abstract class VoxelShape implements ca.spottedleaf.moonrise.patches.coll

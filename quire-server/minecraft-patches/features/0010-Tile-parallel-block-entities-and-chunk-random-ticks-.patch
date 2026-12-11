@@ -7,10 +7,10 @@ Subject: [PATCH] Tile-parallel block entities and chunk random ticks; measured
 Block entities and chunk random ticks (precipitation and random block ticks; spawning stays serial) use the tile scheduler. Each stage per world picks serial or a tile size by measured ns/unit (burst probing). Random tick generators and getBlockRandomPos are per worker; mid-tick chunk tasks never run on workers; synchronous chunk loads from a worker are handed to the main thread.
 
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index 15391be259e265fbfb7ddd48a175aa0b63709c3a..be87e8d4d4797241f2e9b541b49310da502c81e9 100644
+index e7e78744891634f099e42884f8632dd89f33f03a..d3d10d29b3bb492567727d5209e002b91f6492c6 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -183,9 +183,8 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -184,9 +184,8 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
          // Quire start - tile-parallel chunk ticks (random ticks, precipitation, lightning); spawning stays serial
          if (dev.quire.parallel.QuireParallel.ENABLED && !dev.quire.parallel.ShadowStats.ENABLED
              && net.minecraft.util.profiling.Profiler.get() == net.minecraft.util.profiling.InactiveProfiler.INSTANCE) {
@@ -23,10 +23,10 @@ index 15391be259e265fbfb7ddd48a175aa0b63709c3a..be87e8d4d4797241f2e9b541b49310da
              return;
          }
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index d6c409199c795201d779c22413896b8745ad8c82..aa994ae7b8a4212e3b9d05e47e3d26bf860ecc52 100644
+index 5cd493f58ca2609a08f93c1cd94a4d3d3503a204..619dd176260c7ee2bb101bf56f5328e2a92f8508 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -1526,9 +1526,9 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1530,9 +1530,9 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
                      quireTickers.add(ticker);
                  }
              }

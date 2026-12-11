@@ -28,11 +28,10 @@
  val annotationsVersion = "26.1.0"
  val adventureVersion = "5.2.0"
  val bungeeCordChatVersion = "1.21-R0.2-deprecated+build.21"
-@@ -101,12 +90,9 @@
-     testImplementation("org.ow2.asm:asm-tree:9.9.1")
+@@ -102,11 +91,9 @@
      mockitoAgent("org.mockito:mockito-core:5.22.0") { isTransitive = false } // configure mockito agent that is needed in newer java versions
      testRuntimeOnly("org.junit.platform:junit-platform-launcher:6.0.3")
--
+ 
 -    // checkstyle
 -    checkstyle(project(":paper-checkstyle"))
  }
@@ -42,7 +41,7 @@
  idea {
      module {
          generatedSourceDirs.add(generatedDir.toFile())
-@@ -116,6 +102,18 @@
+@@ -116,6 +103,18 @@
      main {
          java {
              srcDir(generatedDir)
@@ -61,7 +60,7 @@
          }
      }
  }
-@@ -198,7 +196,7 @@
+@@ -193,7 +192,7 @@
  
  tasks.withType<Javadoc>().configureEach {
      val options = options as StandardJavadocDocletOptions
@@ -70,7 +69,7 @@
      options.use()
      options.isDocFilesSubDirs = true
      options.links(
-@@ -213,7 +211,7 @@
+@@ -208,7 +207,7 @@
          "https://logging.apache.org/log4j/2.x/javadoc/log4j-api/",
          "https://www.javadocs.dev/org.apache.maven.resolver/maven-resolver-api/1.7.3",
      )
@@ -79,7 +78,7 @@
  
      inputs.files(javadocSourcepath).ignoreEmptyDirectories().withPropertyName(javadocSourcepath.name + "-configuration")
      val javadocSourcepathElements = javadocSourcepath.elements
-@@ -225,11 +223,11 @@
+@@ -220,11 +219,11 @@
      }
  
      // workaround for https://github.com/gradle/gradle/issues/4046

@@ -7,10 +7,10 @@ Subject: [PATCH] Index waypoint connections both ways and evaluate them once
 The Guava table scanned every row per lookup and copied entry sets on every position change, and every position change (several per tick per player) re-evaluated all of that entity's connections. Now connections are indexed by player and by waypoint, and moved entities are marked dirty and evaluated once at the end of the tick, before packets are flushed.
 
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index c3bf41af0273e902f881cc070fcef6dd64abb063..109c8fe91a2c39f25d7fe2b93e24863c21295376 100644
+index db27068d4284a63ba7b2072e22e9fc15f45f8556..ad8ee74bf79c448ddf2a611dba35750e018bd66b 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1832,6 +1832,13 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1842,6 +1842,13 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              tickable.run();
          }
  
@@ -25,10 +25,10 @@ index c3bf41af0273e902f881cc070fcef6dd64abb063..109c8fe91a2c39f25d7fe2b93e24863c
  
          for (ServerPlayer player : this.playerList.getPlayers()) {
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index c4cfb53e145d69666ffc27ef4ee0c50b54eb9143..fb14336dc825ad7fac5e95d06b10ae5249e1e753 100644
+index 1c9cf98a70f52489d917745a910b13ea807dc363..8de6113f76f66026856d31f516dc667cce8d2140 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -725,7 +725,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -724,7 +724,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
          if (!player.isRemoved()) {
              this.chunkMap.move(player);
              if (player.isReceivingWaypoints()) {
@@ -316,10 +316,10 @@ index b9748a392c9f76e61a1b673085b4dd74c007c70d..bcd60a2bbc7b24b9925f4c14f689a55d
                  }
              }
 diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
-index cf3619b6de23f32e9e5a81fbe287fb438ecfcabc..662d615b15cfc079d7d66da1b904123609e5ce25 100644
+index 8c1ab6bb8b03ecba4ee26544e583fd391e0c5731..1b6739e11d0dedbeaa96c24f9e31f3ab175dffce 100644
 --- a/net/minecraft/world/entity/Entity.java
 +++ b/net/minecraft/world/entity/Entity.java
-@@ -5198,11 +5198,11 @@ public abstract class Entity
+@@ -5238,11 +5238,11 @@ public abstract class Entity
              this.levelCallback.onMove();
              if (!this.firstTick && this.level instanceof ServerLevel serverLevel && !this.isRemoved()) {
                  if (this instanceof WaypointTransmitter waypoint && waypoint.isTransmittingWaypoint()) {

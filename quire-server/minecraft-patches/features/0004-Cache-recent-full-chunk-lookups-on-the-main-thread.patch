@@ -6,10 +6,10 @@ Subject: [PATCH] Cache recent full chunk lookups on the main thread
 Direct-mapped 4x4 cache in front of the concurrent fullChunks table; evicted on every full chunk status change.
 
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index fb14336dc825ad7fac5e95d06b10ae5249e1e753..88ea1631b578f61d5bab427e07327541535953ff 100644
+index 8de6113f76f66026856d31f516dc667cce8d2140..008e368c8d2cf72bdc0a7f6b36cddb1ce4028ee0 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -86,6 +86,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -87,6 +87,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      @Override
      public final void moonrise$setFullChunk(final int chunkX, final int chunkZ, final LevelChunk chunk) {
          final long key = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
@@ -17,7 +17,7 @@ index fb14336dc825ad7fac5e95d06b10ae5249e1e753..88ea1631b578f61d5bab427e07327541
          if (chunk == null) {
              this.fullChunks.remove(key);
          } else {
-@@ -280,8 +281,50 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -281,8 +282,50 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
      @Nullable
      public LevelChunk getChunkAtIfLoadedImmediately(int x, int z) {
@@ -69,7 +69,7 @@ index fb14336dc825ad7fac5e95d06b10ae5249e1e753..88ea1631b578f61d5bab427e07327541
      // Paper end
  
      @Override
-@@ -309,7 +352,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -310,7 +353,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      public @Nullable ChunkAccess getChunk(final int x, final int z, final ChunkStatus targetStatus, final boolean loadOrGenerate) {
          // Paper start - rewrite chunk system
          if (targetStatus == ChunkStatus.FULL) {
@@ -78,7 +78,7 @@ index fb14336dc825ad7fac5e95d06b10ae5249e1e753..88ea1631b578f61d5bab427e07327541
  
              if (ret != null) {
                  return ret;
-@@ -325,7 +368,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -326,7 +369,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      @Override
      public @Nullable LevelChunk getChunkNow(final int x, final int z) {
          // Paper start - rewrite chunk system

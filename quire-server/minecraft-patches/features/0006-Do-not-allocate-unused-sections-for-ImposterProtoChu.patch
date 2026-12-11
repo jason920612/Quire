@@ -6,10 +6,10 @@ Subject: [PATCH] Do not allocate unused sections for ImposterProtoChunk
 Every loaded full chunk has an imposter proto chunk that delegates to it, yet each imposter allocated its own full set of empty sections (about 40% of all sections in memory). They are now created on first use by the two methods that read them, with the same factory, so behaviour is unchanged.
 
 diff --git a/net/minecraft/world/level/chunk/ChunkAccess.java b/net/minecraft/world/level/chunk/ChunkAccess.java
-index d0d435f53683bae1a4c333aed18cc36c9797a188..b02538aeca016eb6678de29c7567286a656fa93d 100644
+index 0277e9ed132fd4b2b83e9154366ddd61416ba8a9..1eef082580da60725edcaf2a20eb4daf49431cf5 100644
 --- a/net/minecraft/world/level/chunk/ChunkAccess.java
 +++ b/net/minecraft/world/level/chunk/ChunkAccess.java
-@@ -159,7 +159,9 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+@@ -175,7 +175,9 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
              }
          }
  
@@ -19,7 +19,7 @@ index d0d435f53683bae1a4c333aed18cc36c9797a188..b02538aeca016eb6678de29c7567286a
          // Paper start - rewrite chunk system
          if (!((Object)this instanceof ImposterProtoChunk)) {
              this.starlight$setBlockNibbles(ca.spottedleaf.moonrise.patches.starlight.light.StarLightEngine.getFilledEmptyLight(levelHeightAccessor));
-@@ -172,7 +174,7 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
+@@ -188,7 +190,7 @@ public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeR
          // Paper end - get block chunk optimisation
      }
  
@@ -29,16 +29,16 @@ index d0d435f53683bae1a4c333aed18cc36c9797a188..b02538aeca016eb6678de29c7567286a
              if (sections[i] == null) {
                  sections[i] = new LevelChunkSection(containerFactory, this.levelHeightAccessor instanceof net.minecraft.world.level.Level ? (net.minecraft.world.level.Level) this.levelHeightAccessor : null, this.chunkPos, this.levelHeightAccessor.getSectionYFromSectionIndex(i)); // Paper - Anti-Xray - Add parameters
 diff --git a/net/minecraft/world/level/chunk/ImposterProtoChunk.java b/net/minecraft/world/level/chunk/ImposterProtoChunk.java
-index 3b346da37c2c9e0bb64898cc48746f270899a728..03f2c0b300cdd404ba81fca766b595ad980e7d3f 100644
+index a1ffcd6dd68825f94b2f3768e3dd9dbad8cd8765..36c2348d8af95aa426240c9afb4178adead24c3c 100644
 --- a/net/minecraft/world/level/chunk/ImposterProtoChunk.java
 +++ b/net/minecraft/world/level/chunk/ImposterProtoChunk.java
-@@ -37,6 +37,29 @@ public class ImposterProtoChunk extends ProtoChunk implements ca.spottedleaf.moo
-         this.allowWrites = allowWrites;
+@@ -35,6 +35,29 @@ public class ImposterProtoChunk extends ProtoChunk implements ca.spottedleaf.moo
+         this.wrapped = wrapped;
      }
  
 +    // Quire start - lazily create this imposter's own (unused by delegation) sections
 +    // Vanilla gives every imposter a full set of empty sections, one imposter per loaded chunk, yet only
-+    // collectBiomesInPalette/setNoiseBiome ever read them. Build them on first use with the same factory.
++    // collectBiomesInPalette/setBiome ever read them. Build them on first use with the same factory.
 +    private void quire$ensureOwnSections() {
 +        final LevelChunkSection[] own = this.sections;
 +        synchronized (own) { // rare path (worldgen next to loaded chunks); always lock for safe publication
@@ -47,15 +47,15 @@ index 3b346da37c2c9e0bb64898cc48746f270899a728..03f2c0b300cdd404ba81fca766b595ad
 +    }
 +
 +    @Override
-+    public void collectBiomesInPalette(final java.util.Set<Holder<Biome>> output) {
++    public java.util.Set<Holder<Biome>> collectBiomesInPalette(final java.util.Set<Holder<Biome>> output) {
 +        this.quire$ensureOwnSections();
-+        super.collectBiomesInPalette(output);
++        return super.collectBiomesInPalette(output);
 +    }
 +
 +    @Override
-+    public void setNoiseBiome(final int quartX, final int quartY, final int quartZ, final Holder<Biome> biome) {
++    public void setBiome(final int x, final int y, final int z, final Holder<Biome> biome) {
 +        this.quire$ensureOwnSections();
-+        super.setNoiseBiome(quartX, quartY, quartZ, biome);
++        super.setBiome(x, y, z, biome);
 +    }
 +    // Quire end - lazily create this imposter's own (unused by delegation) sections
 +

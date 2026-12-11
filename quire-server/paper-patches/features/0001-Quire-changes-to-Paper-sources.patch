@@ -131,14 +131,14 @@ index 2e876b918672e8ef3b5197b7e6b1597247fdeaa1..16a20dd52cd5b5d60c8016c6aa0b3bfe
          this.count = 0;
      }
 diff --git a/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java b/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
-index c2fe81726ad2cfba2d71f37445d72cc9c4b075f6..e6f497e0a2540c960f76a41b5de5bee594b422fc 100644
+index bd85ba889d3fcc6b7ec8528e4d053ab5419e47e6..e6f497e0a2540c960f76a41b5de5bee594b422fc 100644
 --- a/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
 +++ b/src/main/java/ca/spottedleaf/moonrise/common/list/ShortList.java
 @@ -5,10 +5,35 @@ import java.util.Arrays;
  
  public final class ShortList {
  
--    private final Short2ShortOpenHashMap map = new Short2ShortOpenHashMap();
+-    private final Short2ShortOpenHashMap map = new Short2ShortOpenHashMap(0);
 -    {
 -        this.map.defaultReturnValue(Short.MIN_VALUE);
 +    // Quire start - index map only for large lists; small lists (almost all) find entries by scanning

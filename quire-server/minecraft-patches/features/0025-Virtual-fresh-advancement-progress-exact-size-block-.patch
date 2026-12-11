@@ -31,7 +31,7 @@ index b669615d856da79a8aedefba8c23ff394427e04a..982807ed5ec540c4ab397be3b9d30a5b
          for (int i = 0; i < ARRAY_SIZE; ++i) {
              bytes[i] = (byte)(values[i << 1] | (values[(i << 1) | 1] << 4));
 diff --git a/net/minecraft/advancements/AdvancementProgress.java b/net/minecraft/advancements/AdvancementProgress.java
-index 9e14bbaa8a83236487ad750cfe42aa74cec4c7ef..a92c8b8c68f1cf9d1023876fce2667986fa47692 100644
+index 46efe8f3e0601e64e5c1a8fe7e28f9fbe1948db5..2c299a1372d05790b38fc51de64bba7847a57bba 100644
 --- a/net/minecraft/advancements/AdvancementProgress.java
 +++ b/net/minecraft/advancements/AdvancementProgress.java
 @@ -108,6 +108,21 @@ public class AdvancementProgress implements Comparable<AdvancementProgress> {
@@ -57,10 +57,10 @@ index 9e14bbaa8a83236487ad750cfe42aa74cec4c7ef..a92c8b8c68f1cf9d1023876fce266798
      public Map<String, CriterionProgress> quire$criteriaMap() {
          final Map<String, CriterionProgress> map = new java.util.LinkedHashMap<>(Math.max(2, this.keys.length * 2));
 diff --git a/net/minecraft/server/PlayerAdvancements.java b/net/minecraft/server/PlayerAdvancements.java
-index bb2c68ec02e1831faa73bbf4cf1feda399aba06f..85004fb04cde064e9e24083e7ac166390c9f3634 100644
+index dcd994aca320eaafca8f202ebb36a65fe326c7ea..6db8b0c2e93fef46fa3c33389c83b2c619fefcee 100644
 --- a/net/minecraft/server/PlayerAdvancements.java
 +++ b/net/minecraft/server/PlayerAdvancements.java
-@@ -232,6 +232,19 @@ public class PlayerAdvancements {
+@@ -240,6 +240,19 @@ public class PlayerAdvancements {
      }
  
      private void registerListeners(final AdvancementHolder holder) {
@@ -80,7 +80,7 @@ index bb2c68ec02e1831faa73bbf4cf1feda399aba06f..85004fb04cde064e9e24083e7ac16639
          AdvancementProgress advancementProgress = this.getOrStartProgress(holder);
          if (!advancementProgress.isDone()) {
              for (Entry<String, Criterion<?>> entry : holder.value().criteria().entrySet()) {
-@@ -268,7 +281,7 @@ public class PlayerAdvancements {
+@@ -276,7 +289,7 @@ public class PlayerAdvancements {
  
              for (AdvancementHolder holder : this.progressChanged) {
                  if (this.visible.contains(holder)) {
@@ -89,7 +89,7 @@ index bb2c68ec02e1831faa73bbf4cf1feda399aba06f..85004fb04cde064e9e24083e7ac16639
                  }
              }
  
-@@ -297,6 +310,23 @@ public class PlayerAdvancements {
+@@ -305,6 +318,23 @@ public class PlayerAdvancements {
          }
      }
  
@@ -113,7 +113,7 @@ index bb2c68ec02e1831faa73bbf4cf1feda399aba06f..85004fb04cde064e9e24083e7ac16639
      public AdvancementProgress getOrStartProgress(final AdvancementHolder advancement) {
          AdvancementProgress progress = this.progress.get(advancement);
          if (progress == null) {
-@@ -313,14 +343,13 @@ public class PlayerAdvancements {
+@@ -321,14 +351,13 @@ public class PlayerAdvancements {
      }
  
      private void updateTreeVisibility(final AdvancementNode root, final Set<AdvancementNode> added, final Set<Identifier> removed) {
@@ -131,72 +131,11 @@ index bb2c68ec02e1831faa73bbf4cf1feda399aba06f..85004fb04cde064e9e24083e7ac16639
                  }
              } else if (this.visible.remove(advancement)) {
                  removed.add(advancement.id());
-diff --git a/net/minecraft/util/SimpleBitStorage.java b/net/minecraft/util/SimpleBitStorage.java
-index ff663f8b15c10662ee39c8f27140d8fcda9de715..0a19368815deb47bc015c293386fecf78573a08f 100644
---- a/net/minecraft/util/SimpleBitStorage.java
-+++ b/net/minecraft/util/SimpleBitStorage.java
-@@ -421,6 +421,9 @@ public class SimpleBitStorage implements BitStorage {
-         final long mask = (1L << bits) - 1L;
-         final int size = this.size;
- 
-+        if (bits <= 12) { // Quire - count first, then fill exact-size lists (no repeated growth); same map, same insertion order
-+            return this.quire$countEntriesExact(bits <= 6 ? 1 << bits : 1 << 6);
-+        }
-         if (bits <= 6) {
-             final it.unimi.dsi.fastutil.shorts.ShortArrayList[] byId = new it.unimi.dsi.fastutil.shorts.ShortArrayList[1 << bits];
-             final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<it.unimi.dsi.fastutil.shorts.ShortArrayList> ret = new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>(1 << bits);
-@@ -472,6 +475,46 @@ public class SimpleBitStorage implements BitStorage {
-             return ret;
-         }
-     }
-+
-+    // Quire start - exact-size block counting
-+    private it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<it.unimi.dsi.fastutil.shorts.ShortArrayList> quire$countEntriesExact(final int mapCapacity) {
-+        final int valuesPerLong = this.valuesPerLong;
-+        final int bits = this.bits;
-+        final long mask = (1L << bits) - 1L;
-+        final int size = this.size;
-+        final int[] ids = new int[size];
-+        final int[] counts = new int[1 << bits];
-+        final int[] firstOrder = new int[Math.min(1 << bits, size)];
-+        int distinct = 0;
-+        int index = 0;
-+        for (long value : this.data) {
-+            for (int li = 0; li < valuesPerLong && index < size; ++li) {
-+                final int id = (int) (value & mask);
-+                value >>= bits;
-+                ids[index++] = id;
-+                if (counts[id]++ == 0) {
-+                    firstOrder[distinct++] = id;
-+                }
-+            }
-+        }
-+        final short[][] coords = new short[1 << bits][];
-+        final it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<it.unimi.dsi.fastutil.shorts.ShortArrayList> ret = new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>(mapCapacity);
-+        for (int k = 0; k < distinct; ++k) {
-+            final int id = firstOrder[k];
-+            coords[id] = new short[counts[id]];
-+            counts[id] = 0; // reused as fill position
-+        }
-+        for (int i = 0; i < index; ++i) {
-+            final int id = ids[i];
-+            coords[id][counts[id]++] = (short) i;
-+        }
-+        for (int k = 0; k < distinct; ++k) {
-+            final int id = firstOrder[k];
-+            ret.put(id, it.unimi.dsi.fastutil.shorts.ShortArrayList.wrap(coords[id], counts[id]));
-+        }
-+        return ret;
-+    }
-+    // Quire end - exact-size block counting
-     // Paper end - block counting
- 
-     public static class InitializationException extends RuntimeException {
 diff --git a/net/minecraft/world/entity/LivingEntity.java b/net/minecraft/world/entity/LivingEntity.java
-index 907ad49403b90e004bfcd24be1738d63be24ce86..e099b49a768f75f78cb77ca4b14f6573aba21bcf 100644
+index b96472e3188a03d362e7c2e01b4eca6f302104c7..49761c09cab534164e0a78e2397ef1bc9fa3b609 100644
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
-@@ -158,6 +158,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
+@@ -159,6 +159,10 @@ public abstract class LivingEntity extends Entity implements Attackable, Waypoin
      // Quire - waypoint attribute values cached per waypoint flush (see WaypointTransmitter)
      public int quireWaypointTxEpoch, quireWaypointRxEpoch;
      public double quireWaypointTx, quireWaypointRx;
@@ -208,10 +147,10 @@ index 907ad49403b90e004bfcd24be1738d63be24ce86..e099b49a768f75f78cb77ca4b14f6573
      private static final String TAG_ACTIVE_EFFECTS = "active_effects";
      public static final String TAG_ATTRIBUTES = "attributes";
 diff --git a/net/minecraft/world/level/biome/Climate.java b/net/minecraft/world/level/biome/Climate.java
-index 1f0c020207b5b1eb989ddad742e006a2c7fc2b01..bc8e4a9ec00e3f4b7af760fc79cd517048437dca 100644
+index 1e2645fe403cae060552fe5c1db378239e9c1c13..c0fe5f2076518e84b75a7a80333a1e87a8937b24 100644
 --- a/net/minecraft/world/level/biome/Climate.java
 +++ b/net/minecraft/world/level/biome/Climate.java
-@@ -390,8 +390,19 @@ public class Climate {
+@@ -495,8 +495,19 @@ public class Climate {
              return bounds;
          }
  

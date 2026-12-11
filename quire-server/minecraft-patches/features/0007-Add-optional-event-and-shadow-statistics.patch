@@ -6,7 +6,7 @@ Subject: [PATCH] Add optional event and shadow statistics
 -Dquire.eventStats=true records per-event dispatch counts and listener time; -Dquire.shadow=true records, for every entity/block entity/chunk tick unit, how far from its own chunk it reached and whether it fired a listened event. Both are off by default (static final flags).
 
 diff --git a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
-index 328784ba08236553e49d62320b79f7222292412f..31689cbde87c41b57e71f6ec01c06c9ad11b3f0c 100644
+index 85c2d2fe2f3606a26e3c67435e90f92b00eff99d..14c4c934a123acdbbb9ab6879ae6c81dd573042a 100644
 --- a/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 +++ b/ca/spottedleaf/moonrise/patches/chunk_system/level/entity/EntityLookup.java
 @@ -573,6 +573,7 @@ public abstract class EntityLookup implements LevelEntityGetter<Entity> {
@@ -66,10 +66,10 @@ index 328784ba08236553e49d62320b79f7222292412f..31689cbde87c41b57e71f6ec01c06c9a
          final int minRegionX = minChunkX >> REGION_SHIFT;
          final int minRegionZ = minChunkZ >> REGION_SHIFT;
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 109c8fe91a2c39f25d7fe2b93e24863c21295376..3e31b6531aa2320c03a610b2ef64d60fd2392433 100644
+index ad8ee74bf79c448ddf2a611dba35750e018bd66b..eac4a611941e23a54e48c19cbe74589c37a9c7d9 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
-@@ -1790,6 +1790,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1800,6 +1800,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
          }
  
          profiler.push("levels");
@@ -77,7 +77,7 @@ index 109c8fe91a2c39f25d7fe2b93e24863c21295376..3e31b6531aa2320c03a610b2ef64d60f
          this.updateEffectiveRespawnData();
  
          this.isIteratingOverLevels = true; // Paper - Throw exception on world create while being ticked
-@@ -1802,11 +1803,14 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1812,11 +1813,14 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              profiler.push("tick");
  
              try {
@@ -93,10 +93,10 @@ index 109c8fe91a2c39f25d7fe2b93e24863c21295376..3e31b6531aa2320c03a610b2ef64d60f
  
              profiler.pop();
 diff --git a/net/minecraft/server/level/ServerChunkCache.java b/net/minecraft/server/level/ServerChunkCache.java
-index 88ea1631b578f61d5bab427e07327541535953ff..ef0b8ae834e55ead415e6389496ba692257dc481 100644
+index 008e368c8d2cf72bdc0a7f6b36cddb1ce4028ee0..e188993f1f3ffe8388a031121d7ecd10c0030aae 100644
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -135,6 +135,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -136,6 +136,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
      private ChunkAccess getChunkFallback(final int chunkX, final int chunkZ, final ChunkStatus toStatus,
                                           final boolean load) {
@@ -104,7 +104,7 @@ index 88ea1631b578f61d5bab427e07327541535953ff..ef0b8ae834e55ead415e6389496ba692
          final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler();
          final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager chunkHolderManager = chunkTaskScheduler.chunkHolderManager;
  
-@@ -176,7 +177,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -177,7 +178,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
  
          java.util.Objects.checkFromToIndex(0, size, raw.length);
          for (int i = 0; i < size; ++i) {
@@ -115,7 +115,7 @@ index 88ea1631b578f61d5bab427e07327541535953ff..ef0b8ae834e55ead415e6389496ba692
  
              // call mid-tick tasks for chunk system
              if ((i & 7) == 0) {
-@@ -293,6 +297,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -294,6 +298,7 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
      private volatile boolean quireCacheInvalidated;
  
      private LevelChunk quire$getFullChunk(final int x, final int z) {
@@ -123,7 +123,7 @@ index 88ea1631b578f61d5bab427e07327541535953ff..ef0b8ae834e55ead415e6389496ba692
          final long key = ChunkPos.pack(x, z);
          if (Thread.currentThread() != this.mainThread) {
              return this.fullChunks.get(key);
-@@ -644,7 +649,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
+@@ -643,7 +648,10 @@ public class ServerChunkCache extends ChunkSource implements ca.spottedleaf.moon
              profiler.popPush("tickSpawningChunks");
  
              for (LevelChunk chunk : spawningChunks) {
@@ -135,7 +135,7 @@ index 88ea1631b578f61d5bab427e07327541535953ff..ef0b8ae834e55ead415e6389496ba692
          } finally {
              spawningChunks.clear();
 diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
-index 8389d812b2d80a122fd1945b3182c08cdeda7d1c..8bad6491fa0f150f5a26400e0bc8811395951510 100644
+index 063dc2cf6c81519168e73d5a9ec35b327ef2d67b..767a00d3a044b5d4a4d91b7e38b710a746bbf976 100644
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
 @@ -335,6 +335,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
@@ -146,7 +146,7 @@ index 8389d812b2d80a122fd1945b3182c08cdeda7d1c..8bad6491fa0f150f5a26400e0bc88113
          final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder newChunkHolder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ));
          if (newChunkHolder == null) {
              return null;
-@@ -908,7 +909,10 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+@@ -907,7 +908,10 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
                                      }
  
                                      profiler.push("tick");
@@ -158,10 +158,10 @@ index 8389d812b2d80a122fd1945b3182c08cdeda7d1c..8bad6491fa0f150f5a26400e0bc88113
                                  }
                              }
 diff --git a/net/minecraft/world/level/Level.java b/net/minecraft/world/level/Level.java
-index 21878bd770f6c0bc10dd0a67be5bd94d7e16f741..5d53e2b44e92420a32dc996c4bf81296dc5be1ec 100644
+index a025afc68c447d114774b3b50625863f23532d0a..e2872b91535f390111a45bf092dd8b22d3b13d4e 100644
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -1505,7 +1505,10 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
+@@ -1509,7 +1509,10 @@ public abstract class Level implements LevelAccessor, AutoCloseable, ca.spottedl
              if (ticker.isRemoved()) {
                  toRemove.add(ticker); // Paper - Fix MC-117075 use removeAll
              } else if (tickBlockEntities && this.shouldTickBlocksAt(ticker.getPos())) {
