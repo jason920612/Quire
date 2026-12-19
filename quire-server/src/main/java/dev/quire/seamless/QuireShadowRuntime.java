@@ -4,14 +4,19 @@ import com.mojang.logging.LogUtils;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.TimeUnit;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.Level;
@@ -45,6 +50,13 @@ public final class QuireShadowRuntime {
     private static volatile long lastShadowSeq = 0L;
 
     private static final ConcurrentLinkedQueue<QuireShadowSync.BlockDelta> PENDING_BLOCKS = new ConcurrentLinkedQueue<>();
+    private static final Deque<UnackedBlockBatch> UNACKED_BLOCK_BATCHES = new ArrayDeque<>();
+
+    private record UnackedBlockBatch(long publishedSeq, List<QuireShadowSync.BlockDelta> deltas) {}
+
+    private static String blockDeltaKey(final QuireShadowSync.BlockDelta bd) {
+        return bd.dimIndex() + ":" + bd.x() + ":" + bd.y() + ":" + bd.z();
+    }
 
     private QuireShadowRuntime() {
     }
@@ -97,6 +109,7 @@ public final class QuireShadowRuntime {
                 Files.deleteIfExists(cutoverTriggerFile);
                 channel = QuireShadowSync.ShmRingChannel.createPrimary(shmPath, slotBytes);
                 PENDING_BLOCKS.clear();
+                UNACKED_BLOCK_BATCHES.clear();
                 cutoverRequested = false;
                 primaryActive = true;
                 LOGGER.info("[QuireShadow] Initialized PRIMARY role on {} (slotBytes={})", shmPath, slotBytes);
@@ -139,7 +152,29 @@ public final class QuireShadowRuntime {
         boolean doCutover = cutoverRequested || (trigger != null && Files.exists(trigger));
         byte frameType = doCutover ? QuireShadowSync.FRAME_CUTOVER_COMMIT : QuireShadowSync.FRAME_DELTA;
 
-        List<QuireShadowSync.BlockDelta> blocks = drainPendingBlockDeltas();
+        long ackedSeq = channel.getShadowAckSeq();
+        while (!UNACKED_BLOCK_BATCHES.isEmpty() && UNACKED_BLOCK_BATCHES.peekFirst().publishedSeq() <= ackedSeq) {
+            UNACKED_BLOCK_BATCHES.removeFirst();
+        }
+        List<QuireShadowSync.BlockDelta> freshBlocks = drainPendingBlockDeltas();
+        List<QuireShadowSync.BlockDelta> blocks;
+        if (UNACKED_BLOCK_BATCHES.isEmpty()) {
+            blocks = freshBlocks;
+        } else {
+            Map<String, QuireShadowSync.BlockDelta> coalesced = new LinkedHashMap<>();
+            for (UnackedBlockBatch batch : UNACKED_BLOCK_BATCHES) {
+                for (QuireShadowSync.BlockDelta bd : batch.deltas()) {
+                    coalesced.put(blockDeltaKey(bd), bd);
+                }
+            }
+            for (QuireShadowSync.BlockDelta bd : freshBlocks) {
+                coalesced.put(blockDeltaKey(bd), bd);
+            }
+            blocks = new ArrayList<>(coalesced.values());
+            if (blocks.size() > MAX_BLOCK_DELTAS_PER_TICK) {
+                blocks = blocks.subList(blocks.size() - MAX_BLOCK_DELTAS_PER_TICK, blocks.size());
+            }
+        }
         List<QuireShadowSync.BlockEventDelta> blockEvents = new ArrayList<>();
         List<QuireShadowSync.EntityKinematicDelta> entities = new ArrayList<>();
 
@@ -193,6 +228,9 @@ public final class QuireShadowRuntime {
         try {
             long t0 = System.nanoTime();
             long seq = channel.publish(frame);
+            if (!freshBlocks.isEmpty()) {
+                UNACKED_BLOCK_BATCHES.addLast(new UnackedBlockBatch(seq, freshBlocks));
+            }
             if (doCutover) {
                 long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500L);
                 while (channel.getShadowAckSeq() < seq && System.nanoTime() < deadline) {
@@ -297,6 +335,9 @@ public final class QuireShadowRuntime {
                 target.setXRot(ent.xRot());
                 target.setOnGround(ent.onGround());
                 target.fallDistance = ent.fallDistance();
+                if (target instanceof ServerPlayer serverPlayer && serverPlayer.connection != null) {
+                    serverPlayer.connection.resetPosition();
+                }
             }
         }
     }
@@ -306,6 +347,7 @@ public final class QuireShadowRuntime {
         shadowWaiting = false;
         cutoverRequested = false;
         PENDING_BLOCKS.clear();
+        UNACKED_BLOCK_BATCHES.clear();
         QuireShadowSync.ShmRingChannel ch = channel;
         channel = null;
         if (ch != null) {

@@ -6,7 +6,7 @@ Subject: [PATCH] Quire Shadow-Sync Phase C: ServerLevel/MinecraftServer
 
 
 diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
-index 00dc5ae8087b6eea2233e9ead409bc7c421cfc8c..b21f2a19dfd76d43e3b65bd13e35f47bdeed02c0 100644
+index 00dc5ae8087b6eea2233e9ead409bc7c421cfc8c..61a7c0eaca22d13a70bf49f581b39b36e8c94633 100644
 --- a/net/minecraft/server/MinecraftServer.java
 +++ b/net/minecraft/server/MinecraftServer.java
 @@ -1012,6 +1012,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
@@ -17,13 +17,37 @@ index 00dc5ae8087b6eea2233e9ead409bc7c421cfc8c..b21f2a19dfd76d43e3b65bd13e35f47b
          dev.quire.seamless.QuireFreezeManager.captureBeforeShutdown(this); // Quire - capture tick-boundary redstone/chunk/entityId state before plugins/players disconnect
          Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
          // CraftBukkit start
-@@ -1606,11 +1607,17 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+@@ -1460,6 +1461,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         boolean shouldLogTime = this.isTickTimeLoggingEnabled();
+         long waitStart = shouldLogTime ? Util.getNanos() : 0L;
+         long waitNanos = this.waitingForNextTick ? this.nextTickTimeNanos - Util.getNanos() : 100000L;
++        if (dev.quire.seamless.QuireShadowRuntime.isShadowWaiting() && waitNanos > 1_000_000L) waitNanos = 1_000_000L; // Quire - sub-ms Shadow-Sync cutover wakeup
+         LockSupport.parkNanos("waiting for tasks", waitNanos);
+         if (shouldLogTime) {
+             this.idleTimeNanos = this.idleTimeNanos + (Util.getNanos() - waitStart);
+@@ -1498,6 +1500,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+     @Override
+     protected boolean pollTask() {
++        if (dev.quire.seamless.QuireShadowRuntime.isShadowWaiting()) dev.quire.seamless.QuireShadowRuntime.pollShadowTick(this); // Quire - sub-ms Shadow-Sync SHM poll
+         boolean mayHaveMoreTasks = this.packetProcessor.executeSinglePacket() | this.pollTaskInternal(); // Paper - improve tick loop - process packets while waiting inbetween ticks
+         this.mayHaveDelayedTasks = mayHaveMoreTasks;
+         return mayHaveMoreTasks;
+@@ -1606,11 +1609,25 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
              }
          }
  
 +        if (dev.quire.seamless.QuireShadowRuntime.isShadowWaiting()) { // Quire - Shadow-Sync passive mirror until cutover
 +            dev.quire.seamless.QuireShadowRuntime.pollShadowTick(this);
++            Runnable shadowTask;
++            while ((shadowTask = this.processQueue.poll()) != null) {
++                shadowTask.run();
++            }
++            for (final ServerLevel level : this.levels.values()) {
++                level.getChunkSource().tick(() -> true, false);
++            }
 +            this.tickConnection();
++            this.playerList.tick();
 +            return;
 +        }
          this.server.spark.tickStart(); // Paper - spark
