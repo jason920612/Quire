@@ -6,10 +6,10 @@ Subject: [PATCH] Visibility checks without UUID lookups when nothing is
 
 
 diff --git a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-index 03b093417020590d4a44e60dde5b04978d725957..c7825166c1c58f7d17eaa9d994921fbd417d1661 100644
+index 3af0822a8e3ae0859868f780fe621071dd757046..936cdb8b501456bec546a5c25c29c56bfdda6f5a 100644
 --- a/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
 +++ b/src/main/java/org/bukkit/craftbukkit/entity/CraftPlayer.java
-@@ -2071,6 +2071,22 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
+@@ -2067,6 +2067,22 @@ public class CraftPlayer extends CraftHumanEntity implements Player, PluginMessa
          return this.equals(entity) || entity.isVisibleByDefault() ^ this.invertedVisibilityEntities.containsKey(entity.getUniqueId()); // SPIGOT-7312: Can always see self
      }
  

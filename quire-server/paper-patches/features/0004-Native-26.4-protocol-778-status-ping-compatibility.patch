@@ -1,0 +1,19 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agy <none@local>
+Date: Sat, 19 Dec 2026 16:04:56 +0800
+Subject: [PATCH] Native 26.4 (protocol 778) status ping compatibility
+
+
+diff --git a/src/main/java/com/destroystokyo/paper/network/StandardPaperServerListPingEventImpl.java b/src/main/java/com/destroystokyo/paper/network/StandardPaperServerListPingEventImpl.java
+index 8f2714f9ec37a237459457be65aba8fe53ba2b39..6cda5bebefe179c2b4abb43226c26ef76043265e 100644
+--- a/src/main/java/com/destroystokyo/paper/network/StandardPaperServerListPingEventImpl.java
++++ b/src/main/java/com/destroystokyo/paper/network/StandardPaperServerListPingEventImpl.java
+@@ -21,7 +21,7 @@ public final class StandardPaperServerListPingEventImpl extends PaperServerListP
+     private List<NameAndId> originalSample;
+ 
+     private StandardPaperServerListPingEventImpl(final MinecraftServer server, final Connection connection, final ServerStatus ping) {
+-        super(server, new PaperStatusClient(connection), ping.version().map(ServerStatus.Version::protocol).orElse(-1), server.server.getServerIcon(), ping.contact().orElse(null));
++        super(server, new PaperStatusClient(connection), dev.quire.network.QuireProtocolCompat.resolveStatusProtocol(connection.protocolVersion, ping.version().map(ServerStatus.Version::protocol).orElse(-1)), server.server.getServerIcon(), ping.contact().orElse(null)); // Quire - native 26.4 (778) status ping compatibility
+         this.originalSample = ping.players().map(ServerStatus.Players::sample).orElse(null); // GH-1473 - pre-tick race condition NPE
+     }
+ 

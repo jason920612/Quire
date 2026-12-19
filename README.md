@@ -1,6 +1,6 @@
 # Quire
 
-Quire is a fork of [Paper](https://github.com/PaperMC/Paper) (Minecraft 26.4) focused on parallelism and on
+Quire is a fork of [Paper](https://github.com/PaperMC/Paper) (Minecraft 26.4.1, with native 26.4 client compatibility) focused on parallelism and on
 algorithmic reductions of work, without changing vanilla game logic and while keeping unmodified
 Bukkit/Spigot/Paper plugins working.
 

@@ -1,0 +1,82 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agy <none@local>
+Date: Sat, 19 Dec 2026 16:04:56 +0800
+Subject: [PATCH] Native 26.4 (protocol 778) client compatibility
+
+
+diff --git a/net/minecraft/network/protocol/game/GameProtocols.java b/net/minecraft/network/protocol/game/GameProtocols.java
+index dc76d597ad5c294378db702106399d44878cca06..f9e8ead5ad9452017cf95066b917e74326f2ca05 100644
+--- a/net/minecraft/network/protocol/game/GameProtocols.java
++++ b/net/minecraft/network/protocol/game/GameProtocols.java
+@@ -149,7 +149,15 @@ public class GameProtocols {
+             .addPacket(GamePacketTypes.SERVERBOUND_SET_COMMAND_BLOCK, ServerboundSetCommandBlockPacket.STREAM_CODEC)
+             .addPacket(GamePacketTypes.SERVERBOUND_SET_COMMAND_MINECART, ServerboundSetCommandMinecartPacket.STREAM_CODEC)
+             .addPacket(GamePacketTypes.SERVERBOUND_SET_CREATIVE_MODE_SLOT, ServerboundSetCreativeModeSlotPacket.STREAM_CODEC, HAS_INFINITE_MATERIALS)
+-            .addPacket(GamePacketTypes.SERVERBOUND_SET_GAME_RULE, ServerboundSetGameRulePacket.STREAM_CODEC)
++            .addPacket(
++                GamePacketTypes.SERVERBOUND_SET_GAME_RULE,
++                ServerboundSetGameRulePacket.STREAM_CODEC,
++                dispatchCodec(
++                    context -> dev.quire.network.QuireProtocolCompat.isCompat26_4(context.quireProtocolVersion())
++                        ? dev.quire.network.QuireProtocolCompat.SET_GAME_RULE_26_4_CODEC
++                        : ServerboundSetGameRulePacket.STREAM_CODEC
++                )
++            ) // Quire - native 26.4 (778) protocol compatibility
+             .addPacket(GamePacketTypes.SERVERBOUND_SET_JIGSAW_BLOCK, ServerboundSetJigsawBlockPacket.STREAM_CODEC)
+             .addPacket(GamePacketTypes.SERVERBOUND_SET_STRUCTURE_BLOCK, ServerboundSetStructureBlockPacket.STREAM_CODEC)
+             .addPacket(GamePacketTypes.SERVERBOUND_SET_TEST_BLOCK, ServerboundSetTestBlockPacket.STREAM_CODEC)
+@@ -330,5 +338,11 @@ public class GameProtocols {
+         boolean hasInfiniteMaterials();
+ 
+         boolean canUseCommandBlocks();
++
++        // Quire start - expose connection protocol version for context-dispatched codecs
++        default int quireProtocolVersion() {
++            return net.minecraft.SharedConstants.getCurrentVersion().protocolVersion();
++        }
++        // Quire end
+     }
+ }
+diff --git a/net/minecraft/server/network/ServerGamePacketListenerImpl.java b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+index 6f4c5ca70d01be226f9eb47d86ec688f008dbc31..6f68029d6c3c2b29c28faaf2869da2b9fc9b999a 100644
+--- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
+@@ -3829,6 +3829,13 @@ public class ServerGamePacketListenerImpl
+         return this.player.canUseGameMasterBlocks();
+     }
+ 
++    // Quire start - expose connection protocol version for context-dispatched codecs
++    @Override
++    public int quireProtocolVersion() {
++        return this.connection.protocolVersion;
++    }
++    // Quire end
++
+     @Override
+     public ServerPlayer getPlayer() {
+         return this.player;
+diff --git a/net/minecraft/server/network/ServerHandshakePacketListenerImpl.java b/net/minecraft/server/network/ServerHandshakePacketListenerImpl.java
+index fa6faf405e1c9255d4b8767fda685723b7774143..c714bf3897f641cc2deac6d4bd491b602c4d45db 100644
+--- a/net/minecraft/server/network/ServerHandshakePacketListenerImpl.java
++++ b/net/minecraft/server/network/ServerHandshakePacketListenerImpl.java
+@@ -119,7 +119,7 @@ public class ServerHandshakePacketListenerImpl implements ServerHandshakePacketL
+             org.apache.logging.log4j.LogManager.getLogger().debug("Failed to check connection throttle", t);
+         }
+         // Paper end - Connection throttle
+-        if (packet.protocolVersion() != SharedConstants.getCurrentVersion().protocolVersion()) {
++        if (!dev.quire.network.QuireProtocolCompat.isSupportedProtocol(packet.protocolVersion())) { // Quire - native 26.4 (778) protocol compatibility
+             net.kyori.adventure.text.Component adventureReason; // Paper - Fix hex colors not working in some kick messages
+             if (packet.protocolVersion() < SharedConstants.getCurrentVersion().protocolVersion()) { // Spigot - SPIGOT-7546: Handle version check correctly for outdated client message
+                 adventureReason = withServerVersion(io.papermc.paper.configuration.GlobalConfiguration.get().messages.kick.outdatedClient); // Paper - configurable kick message
+@@ -131,6 +131,11 @@ public class ServerHandshakePacketListenerImpl implements ServerHandshakePacketL
+             this.connection.send(new ClientboundLoginDisconnectPacket(reason));
+             this.connection.disconnect(reason);
+         } else {
++            // Quire start - native 26.4 (778) key exchange protocol compatibility
++            if (dev.quire.network.QuireProtocolCompat.isCompat26_4(packet.protocolVersion()) && this.connection.channel != null) {
++                this.connection.channel.attr(io.papermc.paper.network.ChannelAttributes.KEY_EXCHANGE_PROTOCOL_VERSION).set(packet.protocolVersion());
++            }
++            // Quire end
+             this.connection.setupInboundProtocol(LoginProtocols.SERVERBOUND, new ServerLoginPacketListenerImpl(this.server, this.connection, transfer));
+             // Paper start - PlayerHandshakeEvent
+             boolean proxyLogicEnabled = io.papermc.paper.configuration.GlobalConfiguration.get().proxies.bungeeCord.enabled;
