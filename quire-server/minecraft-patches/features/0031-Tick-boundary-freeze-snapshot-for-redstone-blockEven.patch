@@ -1,0 +1,81 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agy <none@local>
+Date: Sat, 19 Dec 2026 16:50:27 +0800
+Subject: [PATCH] Tick-boundary freeze snapshot for redstone blockEvents,
+ chunks, and entity IDs
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 495b56f6877b0775f499d802098ff3e86cffd301..00dc5ae8087b6eea2233e9ead409bc7c421cfc8c 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1012,6 +1012,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         }
+ 
+         LOGGER.info("Stopping server");
++        dev.quire.seamless.QuireFreezeManager.captureBeforeShutdown(this); // Quire - capture tick-boundary redstone/chunk/entityId state before plugins/players disconnect
+         Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
+         // CraftBukkit start
+         if (this.server != null) {
+diff --git a/net/minecraft/server/dedicated/DedicatedServer.java b/net/minecraft/server/dedicated/DedicatedServer.java
+index c5718a87ea53be98b2cae5e2d77d96067f277311..81f46bb55b930468105b7077ab148b9d08ef40f6 100644
+--- a/net/minecraft/server/dedicated/DedicatedServer.java
++++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -341,6 +341,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
+         this.services.nameToIdCache().resolveOfflineUsers(!this.usesAuthentication());
+         LOGGER.info("Preparing level \"{}\"", this.getLevelIdName());
+         this.loadLevel(this.storageSource.getLevelId()); // CraftBukkit
++        dev.quire.seamless.QuireFreezeManager.restoreBeforeFirstTick(this); // Quire - restore tick-boundary redstone/chunk/entityId state before tick T+1
+         long elapsed = Util.getNanos() - levelNanoTime;
+         String time = String.format(Locale.ROOT, "%.3fs", elapsed / 1.0E9);
+         LOGGER.info("Done preparing level \"{}\" ({})", this.getLevelIdName(), time); // Paper - Improve startup message, add total time
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 82f2a8e86fe17b33e61840170143add19d020614..8e7b9b8f0b594f2ab456eb4c1098e7e03c12be56 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -775,6 +775,28 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+         return id;
+     }
+ 
++    // Quire start - seamless restart entity counter and blockEvents helpers
++    public static int quireGetEntityCounter() {
++        return ENTITY_COUNTER.get();
++    }
++
++    public static void quireAdvanceEntityCounter(final int minValue) {
++        if (minValue > 0) {
++            ENTITY_COUNTER.accumulateAndGet(minValue, Math::max);
++        }
++    }
++
++    public java.util.List<BlockEventData> quireCopyBlockEvents() {
++        return new java.util.ArrayList<>(this.blockEvents);
++    }
++
++    public void quireRestoreBlockEvents(final java.util.List<BlockEventData> events) {
++        if (events != null && !events.isEmpty()) {
++            this.blockEvents.addAll(events);
++        }
++    }
++    // Quire end
++
+     @Deprecated
+     @VisibleForTesting
+     public void setDragonFight(final @Nullable EnderDragonFight fight) {
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 68e0f74dca93825243681de321a9400f49ecb1b3..7863988f416abe499f5bad582a093dfbd75d3620 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -2883,6 +2883,12 @@ public abstract class Entity
+             input.read("UUID", UUIDUtil.CODEC).ifPresent(id -> {
+                 this.uuid = id;
+                 this.stringUUID = this.uuid.toString();
++                // Quire start - deterministic entityId restore for seamless restart
++                int reservedId = dev.quire.seamless.QuireFreezeManager.consumeReservedEntityId(id);
++                if (reservedId > 0 && this.level instanceof net.minecraft.server.level.ServerLevel serverLevel && !serverLevel.getChunkSource().hasEntityWithId(reservedId)) {
++                    this.setId(reservedId);
++                }
++                // Quire end
+             });
+             if (!Double.isFinite(this.getX()) || !Double.isFinite(this.getY()) || !Double.isFinite(this.getZ())) {
+                 throw new IllegalStateException("Entity has invalid position");
