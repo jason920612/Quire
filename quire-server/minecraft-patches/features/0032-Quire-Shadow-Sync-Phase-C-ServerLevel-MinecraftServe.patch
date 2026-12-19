@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agy <none@local>
+Date: Sat, 19 Dec 2026 23:21:02 +0800
+Subject: [PATCH] Quire Shadow-Sync Phase C: ServerLevel/MinecraftServer
+ primary-shadow runtime hooks
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 00dc5ae8087b6eea2233e9ead409bc7c421cfc8c..b21f2a19dfd76d43e3b65bd13e35f47bdeed02c0 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1012,6 +1012,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         }
+ 
+         LOGGER.info("Stopping server");
++        dev.quire.seamless.QuireShadowRuntime.shutdown(); // Quire - release Shadow-Sync SHM channel cleanly
+         dev.quire.seamless.QuireFreezeManager.captureBeforeShutdown(this); // Quire - capture tick-boundary redstone/chunk/entityId state before plugins/players disconnect
+         Commands.COMMAND_SENDING_POOL.shutdownNow(); // Paper - Perf: Async command map building; Shutdown and don't bother finishing
+         // CraftBukkit start
+@@ -1606,11 +1607,17 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+             }
+         }
+ 
++        if (dev.quire.seamless.QuireShadowRuntime.isShadowWaiting()) { // Quire - Shadow-Sync passive mirror until cutover
++            dev.quire.seamless.QuireShadowRuntime.pollShadowTick(this);
++            this.tickConnection();
++            return;
++        }
+         this.server.spark.tickStart(); // Paper - spark
+         new com.destroystokyo.paper.event.server.ServerTickStartEvent(this.tickCount+1).callEvent(); // Paper - Server Tick Events
+         this.tickCount++;
+         this.tickRateManager.tick();
+         this.tickChildren(haveTime);
++        if (dev.quire.seamless.QuireShadowRuntime.isPrimaryActive()) dev.quire.seamless.QuireShadowRuntime.onPrimaryTickEnd(this); // Quire - Shadow-Sync delta publish
+         if (nano - this.lastServerStatus >= STATUS_EXPIRE_TIME_NANOS) {
+             this.lastServerStatus = nano;
+             this.status = this.buildServerStatus();
+diff --git a/net/minecraft/server/dedicated/DedicatedServer.java b/net/minecraft/server/dedicated/DedicatedServer.java
+index 81f46bb55b930468105b7077ab148b9d08ef40f6..ffcf611c4ab4ddc94bcfb2a51e7adc48e89ec05f 100644
+--- a/net/minecraft/server/dedicated/DedicatedServer.java
++++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -342,6 +342,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
+         LOGGER.info("Preparing level \"{}\"", this.getLevelIdName());
+         this.loadLevel(this.storageSource.getLevelId()); // CraftBukkit
+         dev.quire.seamless.QuireFreezeManager.restoreBeforeFirstTick(this); // Quire - restore tick-boundary redstone/chunk/entityId state before tick T+1
++        dev.quire.seamless.QuireShadowRuntime.initIfConfigured(this); // Quire - Shadow-Sync primary/shadow SHM init (off by default)
+         long elapsed = Util.getNanos() - levelNanoTime;
+         String time = String.format(Locale.ROOT, "%.3fs", elapsed / 1.0E9);
+         LOGGER.info("Done preparing level \"{}\" ({})", this.getLevelIdName(), time); // Paper - Improve startup message, add total time
+diff --git a/net/minecraft/server/level/ServerLevel.java b/net/minecraft/server/level/ServerLevel.java
+index 8e7b9b8f0b594f2ab456eb4c1098e7e03c12be56..9c4bb242268896c2e64235b5f6ebbb0a8f3d90ce 100644
+--- a/net/minecraft/server/level/ServerLevel.java
++++ b/net/minecraft/server/level/ServerLevel.java
+@@ -1910,6 +1910,7 @@ public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGet
+ 
+     @Override
+     public void sendBlockUpdated(final BlockPos pos, final BlockState old, final BlockState current, final @Block.UpdateFlags int updateFlags) {
++        if (dev.quire.seamless.QuireShadowRuntime.isPrimaryActive()) dev.quire.seamless.QuireShadowRuntime.recordBlockChange(this, pos, current); // Quire - Shadow-Sync delta capture
+         if (this.isUpdatingNavigations) {
+             String message = "recursive call to sendBlockUpdated";
+             DevUtil.logAndPauseIfInIde("recursive call to sendBlockUpdated", new IllegalStateException("recursive call to sendBlockUpdated"));
