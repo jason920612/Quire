@@ -23,8 +23,10 @@ import net.minecraft.network.protocol.configuration.ClientboundSelectKnownPacks;
 import net.minecraft.network.protocol.game.ClientGamePacketListener;
 import net.minecraft.network.protocol.game.ClientboundAddEntityMotionPacket;
 import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.network.protocol.game.ClientboundBlockEventPacket;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundChunksBiomesPacket;
 import net.minecraft.network.protocol.game.ClientboundCommandsPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
@@ -74,6 +76,7 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
     private final Compat777SessionState state;
     private final RegistryAccess registryAccess;
     private final Compat777IdMapProvider compatIds;
+    private final int biomeRegistrySize;
     private final ProtocolInfo<ClientGamePacketListener> compatPlayProtocol;
 
     public Compat777PacketEncoder(
@@ -88,6 +91,9 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
         this.state = state;
         this.registryAccess = registryAccess;
         this.compatIds = compatIds;
+        this.biomeRegistrySize = registryAccess != null
+            ? registryAccess.lookup(Registries.BIOME).map(net.minecraft.core.Registry::size).orElse(68)
+            : 68;
         this.compatPlayProtocol = nativeProtocol.id() == ConnectionProtocol.PLAY && registryAccess != null
             ? GameProtocols.CLIENTBOUND_TEMPLATE.bind(buf -> new RegistryFriendlyByteBuf(buf, registryAccess, compatIds))
             : null;
@@ -239,7 +245,14 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
         if (packet instanceof ClientboundLevelChunkWithLightPacket chunk) {
             ByteBuf out = ctx.alloc().buffer(8192);
             VarInt.write(out, Compat777Mappings.PLAY_CB_LEVEL_CHUNK_WITH_LIGHT_777);
-            Compat777ChunkProjector.encodeLevelChunkWithLight777(newCompatBuf(out), chunk);
+            Compat777ChunkProjector.encodeLevelChunkWithLight777(newCompatBuf(out), chunk, this.biomeRegistrySize);
+            ctx.write(out, promise);
+            return;
+        }
+        if (packet instanceof ClientboundChunksBiomesPacket biomes) {
+            ByteBuf out = ctx.alloc().buffer(2048);
+            VarInt.write(out, 13); // PLAY_CB_CHUNKS_BIOMES_777
+            Compat777ChunkProjector.encodeChunksBiomes777(out, biomes, this.biomeRegistrySize);
             ctx.write(out, promise);
             return;
         }

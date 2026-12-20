@@ -234,15 +234,47 @@ public class Compat777PipelineTest {
             fin.writeByte(0);
             fin.writeVarInt(67);
 
-            byte[] outBytes = Compat777ChunkProjector.projectChunkSections(in);
+            // Section 2: Multi-biome 26.4.1 16x16x16 (4096 entries, bits=2, 3 biomes) -> must downsample to 26.3 4x4x4 (64 entries)!
+            fin.writeShort(0);
+            fin.writeShort(0);
+            fin.writeByte(0);
+            fin.writeVarInt(air779);
+            fin.writeByte(2); // bits=2 (32 entries/long -> 128 longs for 4096 entries)
+            fin.writeVarInt(3); // palette size 3
+            fin.writeVarInt(1); // plains
+            fin.writeVarInt(10); // forest
+            fin.writeVarInt(67); // ice_caves
+            for (int l = 0; l < 128; l++) {
+                // Alternate palette indices 0, 1, 2 across the section
+                long word = 0L;
+                for (int s = 0; s < 32; s++) {
+                    word |= (long) ((l + s) % 3) << (s * 2);
+                }
+                fin.writeLong(word);
+            }
+
+            byte[] outBytes = Compat777ChunkProjector.projectChunkSections(in, 68);
             FriendlyByteBuf fout = new FriendlyByteBuf(Unpooled.wrappedBuffer(outBytes));
+            // Section 1
             assertEquals(4096, fout.readShort());
             assertEquals(0, fout.readShort());
             assertEquals(0, fout.readUnsignedByte());
             assertEquals(8633, fout.readVarInt());
             assertEquals(0, fout.readUnsignedByte());
             assertEquals(67, fout.readVarInt()); // biome ID preserved 1:1!
-            assertFalse(fout.isReadable());
+            // Section 2 (4x4x4 -> bits=2 -> 2 longs for 64 entries!)
+            assertEquals(0, fout.readShort());
+            assertEquals(0, fout.readShort());
+            assertEquals(0, fout.readUnsignedByte());
+            assertEquals(0, fout.readVarInt());
+            assertEquals(2, fout.readUnsignedByte()); // 26.3 bits=2 (3 distinct biomes)
+            assertEquals(3, fout.readVarInt());
+            fout.readVarInt();
+            fout.readVarInt();
+            fout.readVarInt();
+            fout.readLong();
+            fout.readLong();
+            assertFalse(fout.isReadable(), "Multi-biome 16x16x16 -> 4x4x4 projection must leave 0 trailing bytes");
         } finally {
             in.release();
         }
