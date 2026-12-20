@@ -535,7 +535,11 @@ public final class QuireShadowRuntime {
                     players.size()
                 );
                 if (trigger != null) {
-                    Files.deleteIfExists(trigger);
+                    try {
+                        Files.deleteIfExists(trigger);
+                    } catch (IOException e) {
+                        LOGGER.warn("[QuireShadow] Non-fatal: unable to delete cutover trigger {}", trigger, e);
+                    }
                 }
                 primaryActive = false;
                 cutoverRequested = false;
@@ -622,7 +626,11 @@ public final class QuireShadowRuntime {
                                     oldCh.close();
                                 }
                                 if (cutoverTriggerFile != null) {
-                                    Files.deleteIfExists(cutoverTriggerFile);
+                                    try {
+                                        Files.deleteIfExists(cutoverTriggerFile);
+                                    } catch (IOException e) {
+                                        LOGGER.warn("[QuireShadow] Non-fatal: unable to delete cutover trigger {} before PRIMARY init", cutoverTriggerFile, e);
+                                    }
                                 }
                                 PENDING_BLOCKS.clear();
                                 UNACKED_BLOCK_BATCHES.clear();
