@@ -261,4 +261,13 @@ public class QuireShadowSyncTest {
             Files.deleteIfExists(tmp);
         }
     }
+
+    @Test
+    public void testDynamicSoftMaxHeapResizeSafeHandling() {
+        assertEquals(false, QuireShadowRuntime.trySetSoftMaxHeapSize(0L));
+        assertEquals(false, QuireShadowRuntime.trySetSoftMaxHeapSize(-1L));
+        // Updating SoftMaxHeapSize to current maxMemory is valid on JDK 25 HotSpot (G1GC & ZGC)
+        long currentMax = Runtime.getRuntime().maxMemory();
+        assertTrue(QuireShadowRuntime.trySetSoftMaxHeapSize(currentMax), "Expected HotSpotDiagnosticMXBean SoftMaxHeapSize resize to succeed on JDK 25");
+    }
 }

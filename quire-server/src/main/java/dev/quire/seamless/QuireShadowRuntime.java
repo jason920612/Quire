@@ -1,11 +1,13 @@
 package dev.quire.seamless;
 
 import com.mojang.logging.LogUtils;
+import com.sun.management.HotSpotDiagnosticMXBean;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.lang.management.ManagementFactory;
 import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -86,6 +88,8 @@ public final class QuireShadowRuntime {
     private static volatile boolean cutoverRequested = false;
 
     private static volatile QuireShadowSync.ShmRingChannel channel;
+    private static volatile Path configuredShmPath;
+    private static volatile int configuredSlotBytes = QuireShadowSync.DEFAULT_SLOT_BYTES;
     private static volatile Path cutoverTriggerFile;
     private static volatile long lastShadowSeq = 0L;
 
@@ -234,6 +238,24 @@ public final class QuireShadowRuntime {
         LOGGER.info("[QuireShadow] Pre-load shadow entity isolation ready (entityCounter>={}, preReserved={})", minCounter, reservedCount);
     }
 
+    public static boolean trySetSoftMaxHeapSize(final long targetBytes) {
+        if (targetBytes <= 0L) {
+            return false;
+        }
+        try {
+            HotSpotDiagnosticMXBean mxBean = ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class);
+            if (mxBean == null) {
+                return false;
+            }
+            mxBean.setVMOption("SoftMaxHeapSize", String.valueOf(targetBytes));
+            LOGGER.info("[QuireShadow] Dynamically updated JVM SoftMaxHeapSize -> {} bytes ({} MiB)", targetBytes, targetBytes / (1024L * 1024L));
+            return true;
+        } catch (Throwable t) {
+            LOGGER.warn("[QuireShadow] Unable to dynamically update SoftMaxHeapSize to {}", targetBytes, t);
+            return false;
+        }
+    }
+
     public static void initIfConfigured(final MinecraftServer server) {
         String role = System.getProperty("quire.shadow.role", "off").trim().toLowerCase();
         if (!"primary".equals(role) && !"shadow".equals(role)) {
@@ -241,6 +263,8 @@ public final class QuireShadowRuntime {
         }
         Path shmPath = Path.of(System.getProperty("quire.shadow.shmPath", "/dev/shm/quire-shadow-ring.bin"));
         int slotBytes = Math.max(65536, Integer.getInteger("quire.shadow.slotBytes", QuireShadowSync.DEFAULT_SLOT_BYTES));
+        configuredShmPath = shmPath;
+        configuredSlotBytes = slotBytes;
         cutoverTriggerFile = Path.of(shmPath.toString() + ".cutover");
 
         try {
@@ -317,6 +341,23 @@ public final class QuireShadowRuntime {
         byte frameType = doCutover ? QuireShadowSync.FRAME_CUTOVER_COMMIT : QuireShadowSync.FRAME_DELTA;
 
         long ackedSeq = channel.getShadowAckSeq();
+        boolean anyLevelNoSave = false;
+        for (ServerLevel lvl : server.getAllLevels()) {
+            if (lvl != null && lvl.noSave) {
+                anyLevelNoSave = true;
+                break;
+            }
+        }
+        // When running 24/7 with no Shadow attached and disk saving active, avoid unbounded
+        // RAM buffering of block/BE deltas and only publish 1 Hz entity-ID heartbeats.
+        if (!doCutover && ackedSeq == 0L && !anyLevelNoSave) {
+            PENDING_BLOCKS.clear();
+            UNACKED_BLOCK_BATCHES.clear();
+            DIRTY_BLOCK_ENTITIES.clear();
+            if (server.getTickCount() % 20 != 0) {
+                return;
+            }
+        }
         while (!UNACKED_BLOCK_BATCHES.isEmpty() && UNACKED_BLOCK_BATCHES.peekFirst().publishedSeq() <= ackedSeq) {
             UNACKED_BLOCK_BATCHES.removeFirst();
         }
@@ -545,7 +586,7 @@ public final class QuireShadowRuntime {
                 if (breakdown != null) {
                     LOGGER.info("[QuireShadow] Cutover apply breakdown: {}", breakdown);
                 }
-                Thread lockThread = new Thread(() -> {
+                Thread postPromoteThread = new Thread(() -> {
                     acquireAllStorageLocks();
                     shadowLocksAcquired = true;
                     server.execute(() -> {
@@ -556,9 +597,48 @@ public final class QuireShadowRuntime {
                         }
                         LOGGER.info("[QuireShadow] Shared-world session.lock acquired; disk persistence re-enabled");
                     });
-                }, "quire-shadow-lock-acquire");
-                lockThread.setDaemon(true);
-                lockThread.start();
+
+                    // Allow exiting Primary JVM a brief moment to read shadowAckSeq and release RAM
+                    try {
+                        Thread.sleep(1500L);
+                    } catch (InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                    }
+
+                    // Dynamically expand ZGC SoftMaxHeapSize from compact standby (~1.5 GiB) to full production target (e.g. 5 GiB)
+                    long promoteSoftMaxBytes = Long.getLong("quire.shadow.promoteSoftMaxHeapBytes", 0L);
+                    if (promoteSoftMaxBytes > 0L) {
+                        trySetSoftMaxHeapSize(promoteSoftMaxBytes);
+                    }
+
+                    // Transition promoted JVM into active PRIMARY role so subsequent Blue<->Green cutovers chain seamlessly!
+                    Path shmPath = configuredShmPath;
+                    if (shmPath != null && !exitingAfterCutover) {
+                        server.execute(() -> {
+                            try {
+                                QuireShadowSync.ShmRingChannel oldCh = channel;
+                                channel = null;
+                                if (oldCh != null) {
+                                    oldCh.close();
+                                }
+                                if (cutoverTriggerFile != null) {
+                                    Files.deleteIfExists(cutoverTriggerFile);
+                                }
+                                PENDING_BLOCKS.clear();
+                                UNACKED_BLOCK_BATCHES.clear();
+                                DIRTY_BLOCK_ENTITIES.clear();
+                                cutoverRequested = false;
+                                channel = QuireShadowSync.ShmRingChannel.createPrimary(shmPath, configuredSlotBytes);
+                                primaryActive = true;
+                                LOGGER.info("[QuireShadow] Promoted JVM transitioned to active PRIMARY on {} (ready for next seamless cutover)", shmPath);
+                            } catch (IOException e) {
+                                LOGGER.warn("[QuireShadow] Failed to re-initialize promoted JVM as PRIMARY on {}", shmPath, e);
+                            }
+                        });
+                    }
+                }, "quire-shadow-post-promote");
+                postPromoteThread.setDaemon(true);
+                postPromoteThread.start();
             } else {
                 channel.acknowledgeShadow(lastShadowSeq);
             }
