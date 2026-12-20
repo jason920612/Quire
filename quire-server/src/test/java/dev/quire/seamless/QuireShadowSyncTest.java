@@ -212,4 +212,53 @@ public class QuireShadowSyncTest {
             Files.deleteIfExists(tmp);
         }
     }
+
+    @Test
+    public void testPhaseDPlayerNbtAndFluidScheduledTickRoundTrip() throws Exception {
+        Path tmp = Files.createTempFile("quire-shm-phased-", ".bin");
+        int slotBytes = 128 * 1024;
+        UUID playerUuid = UUID.nameUUIDFromBytes("OfflinePlayer:ShadowRunner".getBytes(StandardCharsets.UTF_8));
+        byte[] samplePlayerNbt = new byte[] { 10, 0, 0, 3, 0, 7, 'X', 'p', 'L', 'e', 'v', 'e', 'l', 0, 0, 0, 30, 0 };
+        try (QuireShadowSync.ShmRingChannel primary = QuireShadowSync.ShmRingChannel.createPrimary(tmp, slotBytes);
+             QuireShadowSync.ShmRingChannel shadow = QuireShadowSync.ShmRingChannel.attachShadow(tmp, slotBytes)) {
+            QuireShadowSync.ScheduledTickDelta fluidTick = QuireShadowSync.ScheduledTickDelta.fromFluidTick(
+                (byte) 0,
+                new ScheduledTick<>(net.minecraft.world.level.material.Fluids.WATER, new BlockPos(4, 64, 5), 42L, TickPriority.NORMAL, 77L)
+            );
+            QuireShadowSync.PlayerStateDelta playerDelta = new QuireShadowSync.PlayerStateDelta(
+                (byte) 0,
+                playerUuid,
+                1,
+                (byte) 0,
+                samplePlayerNbt
+            );
+            long seq = primary.publish(new QuireShadowSync.TickDeltaFrame(
+                QuireShadowSync.FRAME_CUTOVER_COMMIT,
+                100L,
+                2000L,
+                System.nanoTime(),
+                1024,
+                List.of(),
+                List.of(),
+                List.of(fluidTick),
+                List.of(),
+                List.of(),
+                List.of(playerDelta)
+            ));
+            var polled = shadow.pollNext(0L);
+            assertTrue(polled.isPresent());
+            assertEquals(seq, polled.get().sequence());
+            QuireShadowSync.TickDeltaFrame frame = polled.get().frame();
+            assertEquals(1, frame.scheduledTicks().size());
+            assertTrue(frame.scheduledTicks().get(0).fluid());
+            assertEquals(net.minecraft.world.level.material.Fluids.WATER, frame.scheduledTicks().get(0).toFluidScheduledTick().type());
+            assertEquals(1, frame.players().size());
+            assertEquals(playerUuid, frame.players().get(0).uuid());
+            assertEquals(1, frame.players().get(0).entityId());
+            assertEquals(0, frame.players().get(0).gameModeId());
+            assertArrayEquals(samplePlayerNbt, frame.players().get(0).nbtBytes());
+        } finally {
+            Files.deleteIfExists(tmp);
+        }
+    }
 }

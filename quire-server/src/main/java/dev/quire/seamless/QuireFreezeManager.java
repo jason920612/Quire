@@ -255,6 +255,20 @@ public final class QuireFreezeManager {
         reservedEntityIdsExpireAtMs = 0L;
     }
 
+    public static void reserveSingleEntityId(final UUID uuid, final int entityId, final long ttlMs) {
+        if (uuid == null || entityId <= 0) {
+            return;
+        }
+        if (RESERVED_ENTITY_IDS.size() >= MAX_RESERVED_ENTITIES && !RESERVED_ENTITY_IDS.containsKey(uuid)) {
+            return;
+        }
+        RESERVED_ENTITY_IDS.put(uuid, entityId);
+        long candidateExpiry = System.currentTimeMillis() + Math.max(1_000L, ttlMs);
+        if (candidateExpiry > reservedEntityIdsExpireAtMs) {
+            reservedEntityIdsExpireAtMs = candidateExpiry;
+        }
+    }
+
     public static int consumeReservedEntityId(final UUID uuid) {
         if (uuid == null || RESERVED_ENTITY_IDS.isEmpty()) {
             return -1;

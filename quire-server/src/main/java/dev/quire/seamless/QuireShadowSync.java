@@ -24,6 +24,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.ticks.ScheduledTick;
 import net.minecraft.world.ticks.TickPriority;
 
@@ -128,9 +129,36 @@ public final class QuireShadowSync {
                 this.subTickOrder
             );
         }
+
+        public static ScheduledTickDelta fromFluidTick(final byte dimIndex, final ScheduledTick<Fluid> tick) {
+            return new ScheduledTickDelta(
+                dimIndex,
+                true,
+                tick.pos().getX(),
+                tick.pos().getY(),
+                tick.pos().getZ(),
+                BuiltInRegistries.FLUID.getId(tick.type()),
+                tick.triggerTick(),
+                (byte) tick.priority().getValue(),
+                tick.subTickOrder()
+            );
+        }
+
+        public ScheduledTick<Fluid> toFluidScheduledTick() {
+            return new ScheduledTick<>(
+                BuiltInRegistries.FLUID.byId(this.registryId),
+                new BlockPos(this.x, this.y, this.z),
+                this.triggerTick,
+                TickPriority.byValue(this.priorityValue),
+                this.subTickOrder
+            );
+        }
     }
 
     public record BlockEntityDelta(byte dimIndex, int x, int y, int z, byte[] nbtBytes) {
+    }
+
+    public record PlayerStateDelta(byte dimIndex, UUID uuid, int entityId, byte gameModeId, byte[] nbtBytes) {
     }
 
     public record EntityKinematicDelta(
@@ -160,8 +188,35 @@ public final class QuireShadowSync {
         List<BlockEventDelta> blockEvents,
         List<ScheduledTickDelta> scheduledTicks,
         List<BlockEntityDelta> blockEntities,
-        List<EntityKinematicDelta> entities
+        List<EntityKinematicDelta> entities,
+        List<PlayerStateDelta> players
     ) {
+        public TickDeltaFrame(
+            final byte frameType,
+            final long serverTick,
+            final long overworldGameTime,
+            final long writtenAtNanos,
+            final int nextEntityId,
+            final List<BlockDelta> blockDeltas,
+            final List<BlockEventDelta> blockEvents,
+            final List<ScheduledTickDelta> scheduledTicks,
+            final List<BlockEntityDelta> blockEntities,
+            final List<EntityKinematicDelta> entities
+        ) {
+            this(
+                frameType,
+                serverTick,
+                overworldGameTime,
+                writtenAtNanos,
+                nextEntityId,
+                blockDeltas,
+                blockEvents,
+                scheduledTicks,
+                blockEntities,
+                entities,
+                List.of()
+            );
+        }
         public byte[] encode() throws IOException {
             ByteArrayOutputStream baos = new ByteArrayOutputStream(4096);
             DataOutputStream out = new DataOutputStream(baos);
@@ -230,6 +285,18 @@ public final class QuireShadowSync {
                 out.writeFloat(ent.xRot);
                 out.writeBoolean(ent.onGround);
                 out.writeDouble(ent.fallDistance);
+            }
+
+            List<PlayerStateDelta> safePlayers = this.players != null ? this.players : List.of();
+            out.writeInt(safePlayers.size());
+            for (PlayerStateDelta ps : safePlayers) {
+                out.writeByte(ps.dimIndex);
+                out.writeLong(ps.uuid.getMostSignificantBits());
+                out.writeLong(ps.uuid.getLeastSignificantBits());
+                out.writeInt(ps.entityId);
+                out.writeByte(ps.gameModeId);
+                out.writeInt(ps.nbtBytes.length);
+                out.write(ps.nbtBytes);
             }
 
             out.flush();
@@ -312,6 +379,24 @@ public final class QuireShadowSync {
                 ));
             }
 
+            List<PlayerStateDelta> players = new ArrayList<>();
+            if (in.available() >= 4) {
+                int playerCount = in.readInt();
+                for (int i = 0; i < playerCount; i++) {
+                    byte dim = in.readByte();
+                    UUID uuid = new UUID(in.readLong(), in.readLong());
+                    int entityId = in.readInt();
+                    byte gameModeId = in.readByte();
+                    int len = in.readInt();
+                    if (len < 0 || len > DEFAULT_SLOT_BYTES) {
+                        throw new IOException("Invalid PlayerState NBT length: " + len);
+                    }
+                    byte[] nbt = new byte[len];
+                    in.readFully(nbt);
+                    players.add(new PlayerStateDelta(dim, uuid, entityId, gameModeId, nbt));
+                }
+            }
+
             return new TickDeltaFrame(
                 frameType,
                 serverTick,
@@ -322,7 +407,8 @@ public final class QuireShadowSync {
                 List.copyOf(events),
                 List.copyOf(ticks),
                 List.copyOf(blockEntities),
-                List.copyOf(entities)
+                List.copyOf(entities),
+                List.copyOf(players)
             );
         }
     }

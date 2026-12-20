@@ -1,0 +1,206 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agy <none@local>
+Date: Sun, 20 Dec 2026 06:51:01 +0800
+Subject: [PATCH] Quire Shadow-Sync Phase D: Shared-world session.lock handoff,
+ LevelTicks snapshot, and BlockEntity dirty capture
+
+
+diff --git a/net/minecraft/server/MinecraftServer.java b/net/minecraft/server/MinecraftServer.java
+index 61a7c0eaca22d13a70bf49f581b39b36e8c94633..4445db55648270f4b56371dc05d68d9eac2027cd 100644
+--- a/net/minecraft/server/MinecraftServer.java
++++ b/net/minecraft/server/MinecraftServer.java
+@@ -1033,9 +1033,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+ 
+         LOGGER.info("Saving worlds");
+ 
+-        for (ServerLevel level : this.getAllLevels()) {
+-            if (level != null) {
+-                level.noSave = false;
++        boolean quireSkipShutdownSave = dev.quire.seamless.QuireShadowRuntime.isDiskWriteBlocked(); // Quire - Shadow-Sync post-cutover zero-write exit
++        if (!quireSkipShutdownSave) {
++            for (ServerLevel level : this.getAllLevels()) {
++                if (level != null) {
++                    level.noSave = false;
++                }
+             }
+         }
+ 
+@@ -1060,7 +1063,9 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
+         this.saveAllChunks(false, true, false, true); // Paper - rewrite chunk system
+ 
+         this.isSaving = false;
+-        this.savedDataStorage.close();
++        if (!quireSkipShutdownSave) {
++            this.savedDataStorage.close();
++        }
+         this.resources.close();
+ 
+         try {
+diff --git a/net/minecraft/server/dedicated/DedicatedServer.java b/net/minecraft/server/dedicated/DedicatedServer.java
+index ffcf611c4ab4ddc94bcfb2a51e7adc48e89ec05f..edddccf8e54f3718b870979e32b479bc1cab1930 100644
+--- a/net/minecraft/server/dedicated/DedicatedServer.java
++++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -340,6 +340,7 @@ public class DedicatedServer extends MinecraftServer implements ServerInterface
+         long levelNanoTime = Util.getNanos();
+         this.services.nameToIdCache().resolveOfflineUsers(!this.usesAuthentication());
+         LOGGER.info("Preparing level \"{}\"", this.getLevelIdName());
++        dev.quire.seamless.QuireShadowRuntime.preInitShadowBeforeLoadLevel(); // Quire - Shadow-Sync pre-reserve Primary entityIds before loading chunks
+         this.loadLevel(this.storageSource.getLevelId()); // CraftBukkit
+         dev.quire.seamless.QuireFreezeManager.restoreBeforeFirstTick(this); // Quire - restore tick-boundary redstone/chunk/entityId state before tick T+1
+         dev.quire.seamless.QuireShadowRuntime.initIfConfigured(this); // Quire - Shadow-Sync primary/shadow SHM init (off by default)
+diff --git a/net/minecraft/world/entity/Entity.java b/net/minecraft/world/entity/Entity.java
+index 7863988f416abe499f5bad582a093dfbd75d3620..b8ef7f5c5565baa23247a394c32c24b3a1b17899 100644
+--- a/net/minecraft/world/entity/Entity.java
++++ b/net/minecraft/world/entity/Entity.java
+@@ -4529,6 +4529,12 @@ public abstract class Entity
+     public void setUUID(final UUID uuid) {
+         this.uuid = uuid;
+         this.stringUUID = this.uuid.toString();
++        // Quire start - deterministic entityId restore for seamless restart (including new ServerPlayers)
++        int reservedId = dev.quire.seamless.QuireFreezeManager.consumeReservedEntityId(uuid);
++        if (reservedId > 0 && this.level instanceof net.minecraft.server.level.ServerLevel serverLevel && !serverLevel.getChunkSource().hasEntityWithId(reservedId)) {
++            this.setId(reservedId);
++        }
++        // Quire end
+     }
+ 
+     @Override
+diff --git a/net/minecraft/world/level/block/entity/BlockEntity.java b/net/minecraft/world/level/block/entity/BlockEntity.java
+index fd8227022d6dd8438ea6764bf1f5646e16394af7..94dedfb76bcbba21cebfc6b527d152fdee2b7d1d 100644
+--- a/net/minecraft/world/level/block/entity/BlockEntity.java
++++ b/net/minecraft/world/level/block/entity/BlockEntity.java
+@@ -218,6 +218,9 @@ public abstract class BlockEntity implements DebugValueSource, TypedInstance<Blo
+     }
+ 
+     protected static void setChanged(final Level level, final BlockPos worldPosition, final BlockState blockState) {
++        if (dev.quire.seamless.QuireShadowRuntime.isPrimaryActive() && level instanceof net.minecraft.server.level.ServerLevel sl) {
++            dev.quire.seamless.QuireShadowRuntime.recordBlockEntityDirty(sl, worldPosition); // Quire - Shadow-Sync BE delta capture
++        }
+         level.blockEntityChanged(worldPosition);
+         if (!blockState.isAir()) {
+             level.updateNeighbourForOutputSignal(worldPosition, blockState.getBlock());
+diff --git a/net/minecraft/world/level/storage/LevelStorageSource.java b/net/minecraft/world/level/storage/LevelStorageSource.java
+index 1984f4ebdbb418f6eaff6989d4d32adffde9aa22..02c50493d9c4c7b58e45d4a4281cb75b37db2356 100644
+--- a/net/minecraft/world/level/storage/LevelStorageSource.java
++++ b/net/minecraft/world/level/storage/LevelStorageSource.java
+@@ -488,9 +488,27 @@ public class LevelStorageSource {
+         }
+ 
+         private void createLock() throws IOException {
++            dev.quire.seamless.QuireShadowRuntime.registerStorageAccess(this); // Quire - Shadow-Sync shared-world lock handoff
++            if (dev.quire.seamless.QuireShadowRuntime.isShadowReadOnly()) {
++                this.lock = null;
++                return;
++            }
+             this.lock = DirectoryLock.create(this.levelDirectory.path);
+         }
+ 
++        public void quireReleaseLockForCutover() throws IOException {
++            if (this.lock != null) {
++                this.lock.close();
++                this.lock = null;
++            }
++        }
++
++        public void quireAcquireLockAfterPromotion() throws IOException {
++            if (this.lock == null || !this.lock.isValid()) {
++                this.lock = DirectoryLock.create(this.levelDirectory.path);
++            }
++        }
++
+         public void releaseTemporarilyAndRun(final IORunnable runnable) throws IOException {
+             this.close();
+ 
+@@ -542,7 +560,10 @@ public class LevelStorageSource {
+         }
+ 
+         private void checkLock() {
+-            if (!this.lock.isValid()) {
++            if (this.lock == null && dev.quire.seamless.QuireShadowRuntime.isShadowReadOnly()) {
++                return;
++            }
++            if (this.lock == null || !this.lock.isValid()) {
+                 throw new IllegalStateException("Lock is no longer valid");
+             }
+         }
+@@ -616,6 +637,9 @@ public class LevelStorageSource {
+         }
+ 
+         private void saveLevelData(final CompoundTag root) {
++            if (dev.quire.seamless.QuireShadowRuntime.isDiskWriteBlocked()) {
++                return; // Quire - Shadow-Sync: never write level.dat in read-only shadow or post-cutover primary
++            }
+             Path worldDir = this.levelDirectory.path();
+ 
+             try {
+@@ -630,7 +654,7 @@ public class LevelStorageSource {
+         }
+ 
+         public Optional<Path> getIconFile() {
+-            return !this.lock.isValid() ? Optional.empty() : Optional.of(this.levelDirectory.iconFile());
++            return (this.lock == null || !this.lock.isValid()) ? Optional.empty() : Optional.of(this.levelDirectory.iconFile());
+         }
+ 
+         public void deleteLevel() throws IOException {
+@@ -743,7 +767,10 @@ public class LevelStorageSource {
+ 
+         @Override
+         public void close() throws IOException {
+-            this.lock.close();
++            if (this.lock != null) {
++                this.lock.close();
++                this.lock = null;
++            }
+         }
+ 
+         public boolean restoreLevelDataFromOld() {
+diff --git a/net/minecraft/world/level/storage/PlayerDataStorage.java b/net/minecraft/world/level/storage/PlayerDataStorage.java
+index 90a4ec046c527453006479017f2ae3f5802111b2..2bf5dd497eb27f505c7b792042741c2373aa10b8 100644
+--- a/net/minecraft/world/level/storage/PlayerDataStorage.java
++++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -32,6 +32,7 @@ public class PlayerDataStorage {
+ 
+     public void save(final Player player) {
+         if (io.papermc.paper.configuration.GlobalConfiguration.get().players.disableSaving) return; // Spigot
++        if (dev.quire.seamless.QuireShadowRuntime.isDiskWriteBlocked()) return; // Quire - Shadow-Sync zero-write safety
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+             TagValueOutput output = TagValueOutput.createWithContext(reporter, player.registryAccess());
+             player.saveWithoutId(output);
+diff --git a/net/minecraft/world/ticks/LevelTicks.java b/net/minecraft/world/ticks/LevelTicks.java
+index 35660b8e5aa3ca641a30235bcfef0a6bb35c79bb..17c75095cfd4a888bf4a2a7d3f8f82cbce41395c 100644
+--- a/net/minecraft/world/ticks/LevelTicks.java
++++ b/net/minecraft/world/ticks/LevelTicks.java
+@@ -284,6 +284,33 @@ public class LevelTicks<T> implements LevelTickAccess<T> {
+         return this.allContainers.values().stream().mapToInt(TickAccess::count).sum();
+     }
+ 
++    // Quire start - Shadow-Sync scheduled redstone/fluid tick snapshot & restore
++    public List<ScheduledTick<T>> quireCopyAllTicks(final int maxTicks) {
++        List<ScheduledTick<T>> result = new ArrayList<>();
++        for (LevelChunkTicks<T> container : this.allContainers.values()) {
++            container.getAll().forEach(tick -> {
++                if (result.size() < maxTicks) {
++                    result.add(tick);
++                }
++            });
++            if (result.size() >= maxTicks) {
++                break;
++            }
++        }
++        return result;
++    }
++
++    public void quireClearAllTicks() {
++        for (LevelChunkTicks<T> container : this.allContainers.values()) {
++            container.removeIf(t -> true);
++        }
++        this.nextTickForContainer.clear();
++        this.containersToTick.clear();
++        this.toRunThisTick.clear();
++        this.alreadyRunThisTick.clear();
++    }
++    // Quire end
++
+     @FunctionalInterface
+     private interface PosAndContainerConsumer<T> {
+         void accept(long pos, LevelChunkTicks<T> container);

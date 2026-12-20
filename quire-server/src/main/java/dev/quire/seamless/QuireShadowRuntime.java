@@ -1,31 +1,53 @@
 package dev.quire.seamless;
 
 import com.mojang.logging.LogUtils;
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.DataOutputStream;
 import java.io.IOException;
+import java.lang.ref.WeakReference;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.LockSupport;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtAccounter;
+import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.BlockEventData;
+import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.storage.LevelStorageSource;
+import net.minecraft.world.level.storage.TagValueInput;
+import net.minecraft.world.level.storage.TagValueOutput;
+import net.minecraft.world.ticks.ScheduledTick;
 import org.slf4j.Logger;
 
 /**
- * Quire Shadow-Sync Phase C: Live Primary &amp; Shadow engine runtime integration.
+ * Quire Shadow-Sync Phase C + D: Production Primary &amp; Shadow engine runtime integration.
  *
  * <p>Controlled via JVM properties (completely off by default with ~0.3ns branch overhead):
  * <ul>
@@ -33,32 +55,66 @@ import org.slf4j.Logger;
  *   <li>{@code -Dquire.shadow.shmPath=/dev/shm/quire-shadow-ring.bin}</li>
  *   <li>{@code -Dquire.shadow.slotBytes=4194304}</li>
  * </ul>
+ *
+ * <p>Phase D guarantees shared-world production parity:
+ * <ul>
+ *   <li>Read-only Shadow boot on the SAME world directory (bypasses {@code session.lock} and blocks all
+ *       world/player disk writes until promotion; exiting Primary releases locks &amp; blocks writes first).</li>
+ *   <li>Full redstone {@code LevelTicks} (blocks + fluids), {@code blockEvents} (active pistons),
+ *       and dirty {@code BlockEntity} NBT (chests, hoppers, furnaces, barrels) mirrored over {@code /dev/shm}.</li>
+ *   <li>Full live {@code ServerPlayer} NBT (inventory, armor, ender chest, XP, health, food, effects,
+ *       gamemode) + deterministic {@code entityId} parity via {@link QuireFreezeManager} reservation.</li>
+ * </ul>
  */
 public final class QuireShadowRuntime {
     private static final Logger LOGGER = LogUtils.getLogger();
 
     public static final int SHADOW_BLOCK_FLAGS = Block.UPDATE_INVISIBLE | Block.UPDATE_SKIP_ALL_SIDEEFFECTS;
     public static final int MAX_BLOCK_DELTAS_PER_TICK = 16384;
+    public static final int MAX_SCHEDULED_TICKS_PER_LEVEL = 4096;
+    public static final int MAX_BLOCK_ENTITIES_PER_CUTOVER = 2048;
     public static final int MAX_ENTITIES_PER_TICK = 4096;
+
+    private static final boolean SHADOW_ROLE_CONFIGURED =
+        "shadow".equalsIgnoreCase(System.getProperty("quire.shadow.role", "off").trim());
 
     private static volatile boolean primaryActive = false;
     private static volatile boolean shadowWaiting = false;
+    private static volatile boolean shadowPromoted = false;
+    private static volatile boolean shadowLocksAcquired = false;
+    private static volatile boolean exitingAfterCutover = false;
     private static volatile boolean cutoverRequested = false;
 
     private static volatile QuireShadowSync.ShmRingChannel channel;
     private static volatile Path cutoverTriggerFile;
     private static volatile long lastShadowSeq = 0L;
 
+    private static final CopyOnWriteArrayList<WeakReference<LevelStorageSource.LevelStorageAccess>> STORAGE_ACCESSES =
+        new CopyOnWriteArrayList<>();
+
     private static final ConcurrentLinkedQueue<QuireShadowSync.BlockDelta> PENDING_BLOCKS = new ConcurrentLinkedQueue<>();
     private static final Deque<UnackedBlockBatch> UNACKED_BLOCK_BATCHES = new ArrayDeque<>();
+    private static final Set<BlockEntityKey> DIRTY_BLOCK_ENTITIES = ConcurrentHashMap.newKeySet();
+    private static final Map<BlockEntityKey, byte[]> LAST_APPLIED_BE_NBT = new ConcurrentHashMap<>();
+    private static final Map<UUID, byte[]> LAST_APPLIED_PLAYER_NBT = new ConcurrentHashMap<>();
 
     private record UnackedBlockBatch(long publishedSeq, List<QuireShadowSync.BlockDelta> deltas) {}
 
-    private static String blockDeltaKey(final QuireShadowSync.BlockDelta bd) {
-        return bd.dimIndex() + ":" + bd.x() + ":" + bd.y() + ":" + bd.z();
-    }
+    private record BlockEntityKey(byte dimIndex, int x, int y, int z) {}
 
     private QuireShadowRuntime() {
+    }
+
+    public static boolean isShadowRoleConfigured() {
+        return SHADOW_ROLE_CONFIGURED;
+    }
+
+    public static boolean isShadowReadOnly() {
+        return SHADOW_ROLE_CONFIGURED && !shadowLocksAcquired;
+    }
+
+    public static boolean isDiskWriteBlocked() {
+        return isShadowReadOnly() || exitingAfterCutover;
     }
 
     public static boolean isPrimaryActive() {
@@ -71,6 +127,44 @@ public final class QuireShadowRuntime {
 
     public static void requestCutover() {
         cutoverRequested = true;
+    }
+
+    public static void registerStorageAccess(final LevelStorageSource.LevelStorageAccess access) {
+        if (access == null) {
+            return;
+        }
+        STORAGE_ACCESSES.removeIf(ref -> ref.get() == null || ref.get() == access);
+        STORAGE_ACCESSES.add(new WeakReference<>(access));
+    }
+
+    private static void releaseAllStorageLocks() {
+        for (WeakReference<LevelStorageSource.LevelStorageAccess> ref : STORAGE_ACCESSES) {
+            LevelStorageSource.LevelStorageAccess access = ref.get();
+            if (access != null) {
+                try {
+                    access.quireReleaseLockForCutover();
+                } catch (IOException e) {
+                    LOGGER.warn("[QuireShadow] Failed to release session.lock for {}", access.getLevelId(), e);
+                }
+            }
+        }
+    }
+
+    private static void acquireAllStorageLocks() {
+        for (WeakReference<LevelStorageSource.LevelStorageAccess> ref : STORAGE_ACCESSES) {
+            LevelStorageSource.LevelStorageAccess access = ref.get();
+            if (access != null) {
+                try {
+                    access.quireAcquireLockAfterPromotion();
+                } catch (IOException e) {
+                    LOGGER.error("[QuireShadow] Failed to acquire session.lock after promotion for {}", access.getLevelId(), e);
+                }
+            }
+        }
+    }
+
+    private static String blockDeltaKey(final QuireShadowSync.BlockDelta bd) {
+        return bd.dimIndex() + ":" + bd.x() + ":" + bd.y() + ":" + bd.z();
     }
 
     public static byte dimensionToIndex(final ServerLevel level) {
@@ -95,6 +189,51 @@ public final class QuireShadowRuntime {
         };
     }
 
+    private static byte[] encodeNbt(final CompoundTag tag) throws IOException {
+        ByteArrayOutputStream baos = new ByteArrayOutputStream(512);
+        try (DataOutputStream dos = new DataOutputStream(baos)) {
+            NbtIo.write(tag, dos);
+        }
+        return baos.toByteArray();
+    }
+
+    private static CompoundTag decodeNbt(final byte[] bytes) throws IOException {
+        try (DataInputStream dis = new DataInputStream(new ByteArrayInputStream(bytes))) {
+            return NbtIo.read(dis, NbtAccounter.unlimitedHeap());
+        }
+    }
+
+    public static void preInitShadowBeforeLoadLevel() {
+        if (!isShadowReadOnly()) {
+            return;
+        }
+        Path shmPath = Path.of(System.getProperty("quire.shadow.shmPath", "/dev/shm/quire-shadow-ring.bin"));
+        int slotBytes = Math.max(65536, Integer.getInteger("quire.shadow.slotBytes", QuireShadowSync.DEFAULT_SLOT_BYTES));
+        int minCounter = 100_000;
+        int reservedCount = 0;
+        if (Files.exists(shmPath)) {
+            try (QuireShadowSync.ShmRingChannel peek = QuireShadowSync.ShmRingChannel.attachShadow(shmPath, slotBytes)) {
+                var latest = peek.pollNext(0L);
+                if (latest.isPresent()) {
+                    QuireShadowSync.TickDeltaFrame frame = latest.get().frame();
+                    if (frame.nextEntityId() > 0) {
+                        minCounter = Math.max(minCounter, frame.nextEntityId() + 10_000);
+                    }
+                    for (QuireShadowSync.EntityKinematicDelta ent : frame.entities()) {
+                        if (ent.entityId() > 0 && ent.uuid() != null) {
+                            QuireFreezeManager.reserveSingleEntityId(ent.uuid(), ent.entityId(), 180_000L);
+                            reservedCount++;
+                        }
+                    }
+                }
+            } catch (IOException e) {
+                LOGGER.warn("[QuireShadow] Pre-load SHM peek failed on {}", shmPath, e);
+            }
+        }
+        ServerLevel.quireAdvanceEntityCounter(minCounter);
+        LOGGER.info("[QuireShadow] Pre-load shadow entity isolation ready (entityCounter>={}, preReserved={})", minCounter, reservedCount);
+    }
+
     public static void initIfConfigured(final MinecraftServer server) {
         String role = System.getProperty("quire.shadow.role", "off").trim().toLowerCase();
         if (!"primary".equals(role) && !"shadow".equals(role)) {
@@ -110,14 +249,25 @@ public final class QuireShadowRuntime {
                 channel = QuireShadowSync.ShmRingChannel.createPrimary(shmPath, slotBytes);
                 PENDING_BLOCKS.clear();
                 UNACKED_BLOCK_BATCHES.clear();
+                DIRTY_BLOCK_ENTITIES.clear();
                 cutoverRequested = false;
+                exitingAfterCutover = false;
                 primaryActive = true;
                 LOGGER.info("[QuireShadow] Initialized PRIMARY role on {} (slotBytes={})", shmPath, slotBytes);
             } else {
+                for (ServerLevel level : server.getAllLevels()) {
+                    if (level != null) {
+                        level.noSave = true;
+                    }
+                }
                 channel = QuireShadowSync.ShmRingChannel.attachShadow(shmPath, slotBytes);
                 lastShadowSeq = channel.getPublishedSeq();
+                LAST_APPLIED_BE_NBT.clear();
+                LAST_APPLIED_PLAYER_NBT.clear();
+                shadowPromoted = false;
+                shadowLocksAcquired = false;
                 shadowWaiting = true;
-                LOGGER.info("[QuireShadow] Initialized SHADOW role attached to {} (startSeq={})", shmPath, lastShadowSeq);
+                LOGGER.info("[QuireShadow] Initialized SHADOW role attached to {} (startSeq={}, sharedDiskReadOnly=true)", shmPath, lastShadowSeq);
             }
         } catch (IOException e) {
             LOGGER.error("[QuireShadow] Failed to initialize role={} on {}", role, shmPath, e);
@@ -132,7 +282,21 @@ public final class QuireShadowRuntime {
         if (PENDING_BLOCKS.size() >= MAX_BLOCK_DELTAS_PER_TICK) {
             return;
         }
-        PENDING_BLOCKS.add(QuireShadowSync.BlockDelta.from(dimensionToIndex(level), pos, newState));
+        byte dim = dimensionToIndex(level);
+        PENDING_BLOCKS.add(QuireShadowSync.BlockDelta.from(dim, pos, newState));
+        if (newState.hasBlockEntity() && DIRTY_BLOCK_ENTITIES.size() < MAX_BLOCK_ENTITIES_PER_CUTOVER) {
+            DIRTY_BLOCK_ENTITIES.add(new BlockEntityKey(dim, pos.getX(), pos.getY(), pos.getZ()));
+        }
+    }
+
+    public static void recordBlockEntityDirty(final ServerLevel level, final BlockPos pos) {
+        if (!primaryActive || level == null || pos == null) {
+            return;
+        }
+        if (DIRTY_BLOCK_ENTITIES.size() >= MAX_BLOCK_ENTITIES_PER_CUTOVER) {
+            return;
+        }
+        DIRTY_BLOCK_ENTITIES.add(new BlockEntityKey(dimensionToIndex(level), pos.getX(), pos.getY(), pos.getZ()));
     }
 
     public static List<QuireShadowSync.BlockDelta> drainPendingBlockDeltas() {
@@ -175,8 +339,12 @@ public final class QuireShadowRuntime {
                 blocks = blocks.subList(blocks.size() - MAX_BLOCK_DELTAS_PER_TICK, blocks.size());
             }
         }
+
         List<QuireShadowSync.BlockEventDelta> blockEvents = new ArrayList<>();
+        List<QuireShadowSync.ScheduledTickDelta> scheduledTicks = new ArrayList<>();
+        List<QuireShadowSync.BlockEntityDelta> blockEntities = new ArrayList<>();
         List<QuireShadowSync.EntityKinematicDelta> entities = new ArrayList<>();
+        List<QuireShadowSync.PlayerStateDelta> players = new ArrayList<>();
 
         long overworldTime = server.overworld() != null ? server.overworld().getGameTime() : 0L;
         for (ServerLevel level : server.getAllLevels()) {
@@ -187,6 +355,12 @@ public final class QuireShadowRuntime {
             if (doCutover) {
                 for (BlockEventData event : level.quireCopyBlockEvents()) {
                     blockEvents.add(QuireShadowSync.BlockEventDelta.from(dimIdx, event));
+                }
+                for (ScheduledTick<Block> bt : level.getBlockTicks().quireCopyAllTicks(MAX_SCHEDULED_TICKS_PER_LEVEL)) {
+                    scheduledTicks.add(QuireShadowSync.ScheduledTickDelta.fromBlockTick(dimIdx, bt));
+                }
+                for (ScheduledTick<Fluid> ft : level.getFluidTicks().quireCopyAllTicks(MAX_SCHEDULED_TICKS_PER_LEVEL)) {
+                    scheduledTicks.add(QuireShadowSync.ScheduledTickDelta.fromFluidTick(dimIdx, ft));
                 }
             }
             for (Entity entity : level.getAllEntities()) {
@@ -212,6 +386,75 @@ public final class QuireShadowRuntime {
             }
         }
 
+        boolean includeWarmupSnapshot = doCutover || (server.getTickCount() % 5 == 0 && channel.getShadowAckSeq() > 0L);
+        if (includeWarmupSnapshot) {
+            // Capture all dirty BlockEntities (chests, hoppers, furnaces, barrels, signs)
+            for (BlockEntityKey key : DIRTY_BLOCK_ENTITIES) {
+                ServerLevel level = indexToDimension(server, key.dimIndex());
+                if (level == null) {
+                    continue;
+                }
+                BlockPos pos = new BlockPos(key.x(), key.y(), key.z());
+                BlockEntity be = level.getBlockEntity(pos);
+                if (be != null && !be.isRemoved()) {
+                    try {
+                        CompoundTag tag = be.saveWithFullMetadata(level.registryAccess());
+                        blockEntities.add(new QuireShadowSync.BlockEntityDelta(
+                            key.dimIndex(), key.x(), key.y(), key.z(), encodeNbt(tag)
+                        ));
+                    } catch (IOException e) {
+                        LOGGER.warn("[QuireShadow] Failed to serialize BlockEntity at {}", pos, e);
+                    }
+                }
+            }
+
+            // Capture full live ServerPlayer state (inventory, armor, ender chest, XP, health, effects, gamemode)
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+                if (player == null || player.isRemoved()) {
+                    continue;
+                }
+                try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+                    TagValueOutput output = TagValueOutput.createWithContext(reporter, player.registryAccess());
+                    player.saveWithoutId(output);
+                    CompoundTag tag = output.buildResult();
+                    // Strip per-tick kinematic fields (synced every tick by EntityKinematicDelta) so
+                    // unchanged inventory/XP/effects stay byte-identical even during high-speed Elytra flight.
+                    tag.remove("Pos");
+                    tag.remove("Motion");
+                    tag.remove("Rotation");
+                    tag.remove("fall_distance");
+                    tag.remove("OnGround");
+                    tag.remove("warden_spawn_tracker");
+                    tag.remove("foodTickTimer");
+                    tag.remove("Spigot.ticksLived");
+                    tag.getCompound("bukkit").ifPresent(b -> b.remove("lastPlayed"));
+                    tag.getCompound("Paper").ifPresent(p -> p.remove("LastSeen"));
+                    byte dimIdx = dimensionToIndex(player.level());
+                    byte gmId = (byte) player.gameMode.getGameModeForPlayer().getId();
+                    players.add(new QuireShadowSync.PlayerStateDelta(
+                        dimIdx,
+                        player.getUUID(),
+                        player.getId(),
+                        gmId,
+                        encodeNbt(tag)
+                    ));
+                } catch (Exception e) {
+                    LOGGER.warn("[QuireShadow] Failed to serialize ServerPlayer {}", player.getScoreboardName(), e);
+                }
+            }
+        }
+
+        if (doCutover) {
+            // Block ALL future Primary disk writes and release session.lock BEFORE Shadow promotes!
+            exitingAfterCutover = true;
+            for (ServerLevel level : server.getAllLevels()) {
+                if (level != null) {
+                    level.noSave = true;
+                }
+            }
+            releaseAllStorageLocks();
+        }
+
         QuireShadowSync.TickDeltaFrame frame = new QuireShadowSync.TickDeltaFrame(
             frameType,
             server.getTickCount(),
@@ -220,9 +463,10 @@ public final class QuireShadowRuntime {
             ServerLevel.quireGetEntityCounter(),
             blocks,
             blockEvents,
-            List.of(),
-            List.of(),
-            entities
+            scheduledTicks,
+            blockEntities,
+            entities,
+            players
         );
 
         try {
@@ -234,29 +478,27 @@ public final class QuireShadowRuntime {
             if (doCutover) {
                 long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(500L);
                 while (channel.getShadowAckSeq() < seq && System.nanoTime() < deadline) {
-                    Thread.onSpinWait();
+                    LockSupport.parkNanos(100_000L);
                 }
                 double ackMs = (System.nanoTime() - t0) / 1_000_000.0;
                 LOGGER.info(
-                    "[QuireShadow] PRIMARY cutover committed (seq={}, ackSeq={}, elapsedMs={}, blocks={}, blockEvents={}, entities={})",
+                    "[QuireShadow] PRIMARY cutover committed (seq={}, ackSeq={}, elapsedMs={}, blocks={}, blockEvents={}, ticks={}, blockEntities={}, entities={}, players={})",
                     seq,
                     channel.getShadowAckSeq(),
                     String.format(java.util.Locale.ROOT, "%.3f", ackMs),
                     blocks.size(),
                     blockEvents.size(),
-                    entities.size()
+                    scheduledTicks.size(),
+                    blockEntities.size(),
+                    entities.size(),
+                    players.size()
                 );
-                // Prevent old primary from overwriting chunks that Shadow JVM is now ticking!
-                for (ServerLevel level : server.getAllLevels()) {
-                    if (level != null) {
-                        level.noSave = true;
-                    }
-                }
                 if (trigger != null) {
                     Files.deleteIfExists(trigger);
                 }
                 primaryActive = false;
                 cutoverRequested = false;
+                DIRTY_BLOCK_ENTITIES.clear();
                 server.halt(false);
             }
         } catch (IOException e) {
@@ -275,32 +517,75 @@ public final class QuireShadowRuntime {
             }
             QuireShadowSync.ReceivedFrame received = opt.get();
             long t0 = System.nanoTime();
-            applyFrameToServer(server, received.frame());
+            String breakdown = applyFrameToServer(server, received.frame());
             lastShadowSeq = received.sequence();
-            channel.acknowledgeShadow(lastShadowSeq);
 
             if (received.frame().frameType() == QuireShadowSync.FRAME_CUTOVER_COMMIT) {
-                double applyMs = (System.nanoTime() - t0) / 1_000_000.0;
+                // Promote Shadow JVM immediately on the sub-50ms hot path (zero disk fsync or logging before ACK!).
+                // session.lock acquisition + level.noSave=false happen asynchronously right after ACK,
+                // while isDiskWriteBlocked() remains true until locks are held.
+                shadowPromoted = true;
                 shadowWaiting = false;
+                channel.acknowledgeShadow(lastShadowSeq);
+                double applyMs = (System.nanoTime() - t0) / 1_000_000.0;
+                LAST_APPLIED_BE_NBT.clear();
+                LAST_APPLIED_PLAYER_NBT.clear();
                 LOGGER.info(
-                    "[QuireShadow] SHADOW promoted to active primary at tick={} (seq={}, applyMs={}, blocks={}, blockEvents={}, entities={})",
+                    "[QuireShadow] SHADOW promoted to active primary at tick={} (seq={}, applyMs={}, blocks={}, blockEvents={}, ticks={}, blockEntities={}, entities={}, players={})",
                     received.frame().serverTick() + 1,
                     lastShadowSeq,
                     String.format(java.util.Locale.ROOT, "%.3f", applyMs),
                     received.frame().blockDeltas().size(),
                     received.frame().blockEvents().size(),
-                    received.frame().entities().size()
+                    received.frame().scheduledTicks().size(),
+                    received.frame().blockEntities().size(),
+                    received.frame().entities().size(),
+                    received.frame().players().size()
                 );
+                if (breakdown != null) {
+                    LOGGER.info("[QuireShadow] Cutover apply breakdown: {}", breakdown);
+                }
+                Thread lockThread = new Thread(() -> {
+                    acquireAllStorageLocks();
+                    shadowLocksAcquired = true;
+                    server.execute(() -> {
+                        for (ServerLevel level : server.getAllLevels()) {
+                            if (level != null) {
+                                level.noSave = false;
+                            }
+                        }
+                        LOGGER.info("[QuireShadow] Shared-world session.lock acquired; disk persistence re-enabled");
+                    });
+                }, "quire-shadow-lock-acquire");
+                lockThread.setDaemon(true);
+                lockThread.start();
+            } else {
+                channel.acknowledgeShadow(lastShadowSeq);
             }
         } catch (IOException e) {
             LOGGER.warn("[QuireShadow] Error polling shadow SHM ring", e);
         }
     }
 
-    public static void applyFrameToServer(final MinecraftServer server, final QuireShadowSync.TickDeltaFrame frame) {
+    public static String applyFrameToServer(final MinecraftServer server, final QuireShadowSync.TickDeltaFrame frame) {
+        boolean isCutover = frame.frameType() == QuireShadowSync.FRAME_CUTOVER_COMMIT;
         if (frame.nextEntityId() > 0) {
             ServerLevel.quireAdvanceEntityCounter(frame.nextEntityId());
         }
+
+        if (isCutover && frame.overworldGameTime() > 0L) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (level != null) {
+                    level.serverLevelData.setGameTime(frame.overworldGameTime());
+                }
+            }
+        }
+
+        long tStart = System.nanoTime();
+        long tBlocks = 0L, tBe = 0L, tTicks = 0L, tPlayers = 0L, tEnts = 0L;
+        int playersSkipped = 0;
+        int besSkipped = 0;
+
         for (QuireShadowSync.BlockDelta bd : frame.blockDeltas()) {
             ServerLevel level = indexToDimension(server, bd.dimIndex());
             if (level == null) {
@@ -311,6 +596,38 @@ public final class QuireShadowRuntime {
                 level.setBlock(new BlockPos(bd.x(), bd.y(), bd.z()), state, SHADOW_BLOCK_FLAGS);
             }
         }
+        tBlocks = System.nanoTime() - tStart;
+
+        long t1 = System.nanoTime();
+        if (!frame.blockEntities().isEmpty()) {
+            for (QuireShadowSync.BlockEntityDelta bed : frame.blockEntities()) {
+                ServerLevel level = indexToDimension(server, bed.dimIndex());
+                if (level == null) {
+                    continue;
+                }
+                BlockEntityKey key = new BlockEntityKey(bed.dimIndex(), bed.x(), bed.y(), bed.z());
+                byte[] prev = LAST_APPLIED_BE_NBT.get(key);
+                if (prev != null && Arrays.equals(prev, bed.nbtBytes())) {
+                    besSkipped++;
+                    continue;
+                }
+                BlockPos pos = new BlockPos(bed.x(), bed.y(), bed.z());
+                BlockEntity be = level.getBlockEntity(pos);
+                if (be != null) {
+                    try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(be.problemPath(), LOGGER)) {
+                        CompoundTag tag = decodeNbt(bed.nbtBytes());
+                        be.loadWithComponents(TagValueInput.create(reporter, level.registryAccess(), tag));
+                        be.setChanged();
+                        LAST_APPLIED_BE_NBT.put(key, bed.nbtBytes());
+                    } catch (Exception e) {
+                        LOGGER.warn("[QuireShadow] Failed to restore BlockEntity at {}", pos, e);
+                    }
+                }
+            }
+        }
+        tBe = System.nanoTime() - t1;
+
+        long t2 = System.nanoTime();
         if (!frame.blockEvents().isEmpty()) {
             for (QuireShadowSync.BlockEventDelta ev : frame.blockEvents()) {
                 ServerLevel level = indexToDimension(server, ev.dimIndex());
@@ -319,16 +636,81 @@ public final class QuireShadowRuntime {
                 }
             }
         }
+
+        if (isCutover && !frame.scheduledTicks().isEmpty()) {
+            for (ServerLevel level : server.getAllLevels()) {
+                if (level != null) {
+                    level.getBlockTicks().quireClearAllTicks();
+                    level.getFluidTicks().quireClearAllTicks();
+                }
+            }
+            for (QuireShadowSync.ScheduledTickDelta td : frame.scheduledTicks()) {
+                ServerLevel level = indexToDimension(server, td.dimIndex());
+                if (level == null) {
+                    continue;
+                }
+                if (td.fluid()) {
+                    level.getFluidTicks().schedule(td.toFluidScheduledTick());
+                } else {
+                    level.getBlockTicks().schedule(td.toBlockScheduledTick());
+                }
+            }
+        }
+        tTicks = System.nanoTime() - t2;
+
+        long t3 = System.nanoTime();
+        if (!frame.players().isEmpty()) {
+            for (QuireShadowSync.PlayerStateDelta ps : frame.players()) {
+                ServerPlayer player = server.getPlayerList().getPlayer(ps.uuid());
+                if (player == null || player.isRemoved()) {
+                    continue;
+                }
+                byte[] prev = LAST_APPLIED_PLAYER_NBT.get(ps.uuid());
+                boolean unchanged = prev != null && Arrays.equals(prev, ps.nbtBytes());
+                if (!unchanged) {
+                    if (isCutover) {
+                        LOGGER.info(
+                            "[QuireShadow] Cutover player NBT reload for {} (prevPresent={}, prevLen={}, curLen={})",
+                            player.getScoreboardName(),
+                            prev != null,
+                            prev != null ? prev.length : -1,
+                            ps.nbtBytes().length
+                        );
+                    }
+                    try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+                        CompoundTag tag = decodeNbt(ps.nbtBytes());
+                        player.load(TagValueInput.create(reporter, player.registryAccess(), tag));
+                        LAST_APPLIED_PLAYER_NBT.put(ps.uuid(), ps.nbtBytes());
+                    } catch (Exception e) {
+                        LOGGER.warn("[QuireShadow] Failed to restore ServerPlayer {}", player.getScoreboardName(), e);
+                    }
+                } else {
+                    playersSkipped++;
+                }
+                GameType gm = GameType.byId(ps.gameModeId());
+                if (gm != null && player.gameMode.getGameModeForPlayer() != gm) {
+                    player.setGameMode(gm);
+                }
+                if (isCutover && !unchanged) {
+                    player.inventoryMenu.broadcastFullState();
+                }
+            }
+        }
+        tPlayers = System.nanoTime() - t3;
+
+        long t4 = System.nanoTime();
         for (QuireShadowSync.EntityKinematicDelta ent : frame.entities()) {
             ServerLevel level = indexToDimension(server, ent.dimIndex());
             if (level == null) {
                 continue;
             }
-            Entity target = level.getEntity(ent.entityId());
+            Entity target = level.getEntity(ent.uuid());
             if (target == null) {
-                target = level.getEntity(ent.uuid());
+                // Reserve exact entityId so when PREPARE_SHADOW logs the player in, entityId matches Primary 100%!
+                QuireFreezeManager.reserveSingleEntityId(ent.uuid(), ent.entityId(), 180_000L);
+                continue;
             }
-            if (target != null && !target.isRemoved()) {
+            if (!target.isRemoved()) {
                 target.setPosRaw(ent.x(), ent.y(), ent.z());
                 target.setDeltaMovement(ent.vx(), ent.vy(), ent.vz());
                 target.setYRot(ent.yRot());
@@ -340,6 +722,21 @@ public final class QuireShadowRuntime {
                 }
             }
         }
+        tEnts = System.nanoTime() - t4;
+        if (isCutover) {
+            return String.format(
+                java.util.Locale.ROOT,
+                "blocks=%.3fms, be=%.3fms (skipped=%d), ticks=%.3fms, players=%.3fms (skipped=%d), ents=%.3fms",
+                tBlocks / 1e6,
+                tBe / 1e6,
+                besSkipped,
+                tTicks / 1e6,
+                tPlayers / 1e6,
+                playersSkipped,
+                tEnts / 1e6
+            );
+        }
+        return null;
     }
 
     public static void shutdown() {
@@ -348,6 +745,9 @@ public final class QuireShadowRuntime {
         cutoverRequested = false;
         PENDING_BLOCKS.clear();
         UNACKED_BLOCK_BATCHES.clear();
+        DIRTY_BLOCK_ENTITIES.clear();
+        LAST_APPLIED_BE_NBT.clear();
+        LAST_APPLIED_PLAYER_NBT.clear();
         QuireShadowSync.ShmRingChannel ch = channel;
         channel = null;
         if (ch != null) {
