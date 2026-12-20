@@ -2,13 +2,19 @@ package dev.quire.seamless;
 
 import com.mojang.logging.LogUtils;
 import com.sun.management.HotSpotDiagnosticMXBean;
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.lang.management.ManagementFactory;
 import java.lang.ref.WeakReference;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
@@ -253,6 +259,24 @@ public final class QuireShadowRuntime {
         } catch (Throwable t) {
             LOGGER.warn("[QuireShadow] Unable to dynamically update SoftMaxHeapSize to {}", targetBytes, t);
             return false;
+        }
+    }
+
+    private static String notifyGateCutoverIfConfigured() {
+        int port = Integer.getInteger("quire.shadow.gateControlPort", 25579);
+        if (port <= 0 || port > 65535) {
+            return null;
+        }
+        try (Socket sock = new Socket()) {
+            sock.setTcpNoDelay(true);
+            sock.connect(new InetSocketAddress(InetAddress.getLoopbackAddress(), port), 200);
+            sock.setSoTimeout(500);
+            sock.getOutputStream().write("CUTOVER\n".getBytes(StandardCharsets.UTF_8));
+            sock.getOutputStream().flush();
+            BufferedReader reader = new BufferedReader(new InputStreamReader(sock.getInputStream(), StandardCharsets.UTF_8));
+            return reader.readLine();
+        } catch (IOException e) {
+            return "ERR:" + e.getMessage();
         }
     }
 
@@ -567,16 +591,17 @@ public final class QuireShadowRuntime {
 
             if (received.frame().frameType() == QuireShadowSync.FRAME_CUTOVER_COMMIT) {
                 // Promote Shadow JVM immediately on the sub-50ms hot path (zero disk fsync or logging before ACK!).
-                // session.lock acquisition + level.noSave=false happen asynchronously right after ACK,
-                // while isDiskWriteBlocked() remains true until locks are held.
+                // Trigger loopback quire-gate CUTOVER at the exact microsecond state apply finishes (~5ms),
+                // BEFORE acknowledging Primary halt, eliminating bash-sleep packet drops & micro-rubberband!
                 shadowPromoted = true;
                 shadowWaiting = false;
+                String directGateResp = notifyGateCutoverIfConfigured();
                 channel.acknowledgeShadow(lastShadowSeq);
                 double applyMs = (System.nanoTime() - t0) / 1_000_000.0;
                 LAST_APPLIED_BE_NBT.clear();
                 LAST_APPLIED_PLAYER_NBT.clear();
                 LOGGER.info(
-                    "[QuireShadow] SHADOW promoted to active primary at tick={} (seq={}, applyMs={}, blocks={}, blockEvents={}, ticks={}, blockEntities={}, entities={}, players={})",
+                    "[QuireShadow] SHADOW promoted to active primary at tick={} (seq={}, applyMs={}, blocks={}, blockEvents={}, ticks={}, blockEntities={}, entities={}, players={}, directGate={})",
                     received.frame().serverTick() + 1,
                     lastShadowSeq,
                     String.format(java.util.Locale.ROOT, "%.3f", applyMs),
@@ -585,7 +610,8 @@ public final class QuireShadowRuntime {
                     received.frame().scheduledTicks().size(),
                     received.frame().blockEntities().size(),
                     received.frame().entities().size(),
-                    received.frame().players().size()
+                    received.frame().players().size(),
+                    directGateResp != null ? directGateResp : "disabled"
                 );
                 if (breakdown != null) {
                     LOGGER.info("[QuireShadow] Cutover apply breakdown: {}", breakdown);
