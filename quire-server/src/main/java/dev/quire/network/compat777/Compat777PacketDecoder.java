@@ -80,6 +80,8 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
         }
 
         Packet<? super T> packet;
+        int startReaderIdx = input.readerIndex();
+        int initialBytes = input.readableBytes();
         try {
             if (this.nativeProtocol.id() == ConnectionProtocol.PLAY) {
                 packet = (Packet<? super T>) decodePlayPacket(input);
@@ -89,8 +91,23 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
         } catch (Exception e) {
             if (e instanceof SkipPacketException) {
                 input.skipBytes(input.readableBytes());
+            } else {
+                int rawId = -1;
+                try {
+                    input.readerIndex(startReaderIdx);
+                    rawId = VarInt.read(input);
+                } catch (Exception ignored) {
+                }
+                LOGGER.warn("[Compat777] Inbound decode error in {} (packetId={}, len={}): {}",
+                    this.nativeProtocol.id().id(), rawId, initialBytes, e.toString(), e);
             }
             throw e;
+        }
+
+        if (packet == null) {
+            // Intentionally dropped non-critical packet (e.g. incompatible chat_session_update when enforce-secure-profile=false)
+            input.skipBytes(input.readableBytes());
+            return;
         }
 
         if (input.readableBytes() > 0) {
@@ -114,6 +131,16 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
         int startIdx = input.readerIndex();
         int packetId = VarInt.read(input);
 
+        if (packetId == 10) { // serverbound/minecraft:chat_session_update
+            int bodyLen = input.readableBytes();
+            try {
+                return net.minecraft.network.protocol.game.ServerboundChatSessionUpdatePacket.STREAM_CODEC.decode(input);
+            } catch (Exception e) {
+                LOGGER.warn("[Compat777] Ignoring incompatible 26.3 chat_session_update (bodyLen={}, cause={})", bodyLen, e.toString());
+                input.skipBytes(input.readableBytes());
+                return null;
+            }
+        }
         if (packetId == Compat777Mappings.PLAY_SB_PLAYER_ACTION_777) {
             return Compat777PlayLoginCodec.decodePlayerAction777(input);
         }

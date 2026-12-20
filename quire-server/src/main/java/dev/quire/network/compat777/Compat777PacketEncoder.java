@@ -32,6 +32,7 @@ import net.minecraft.network.protocol.game.ClientboundContainerClosePacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetContentPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetDataPacket;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
 import net.minecraft.network.protocol.game.ClientboundEntityPositionSyncPacket;
 import net.minecraft.network.protocol.game.ClientboundExplodePacket;
 import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
@@ -47,11 +48,15 @@ import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundRespawnPacket;
 import net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket;
+import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetCursorItemPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEntityDataPacket;
 import net.minecraft.network.protocol.game.ClientboundSetEquipmentPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
+import net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket;
+import net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket;
 import net.minecraft.network.protocol.game.ClientboundStopSoundPacket;
+import net.minecraft.network.protocol.game.ClientboundSystemChatPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateAdvancementsPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateMobEffectPacket;
 import net.minecraft.network.protocol.game.ClientboundUpdateRecipesPacket;
@@ -180,6 +185,7 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
         writeNativeFallback(ctx, packet, promise, false);
     }
 
+    @SuppressWarnings("unchecked")
     private void writePlayPacket(
         final ChannelHandlerContext ctx,
         final Packet<T> packet,
@@ -474,7 +480,49 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
             return;
         }
 
-        // All remaining ~115 Play packets: encode via Compat777IdMapProvider-bound codec and remap Packet ID 779 -> 777!
+        // Chat / Title / ActionBar components (sanitize 26.4 HoverEvent.ShowItem & ShowEntity so /give & /summon never disconnect 26.3!)
+        if (packet instanceof ClientboundSystemChatPacket sysChat) {
+            var sanitized = Compat777ComponentSanitizer.sanitize(sysChat.content(), this.state);
+            Packet<T> toSend = sanitized == sysChat.content()
+                ? packet
+                : (Packet<T>) new ClientboundSystemChatPacket(sanitized, sysChat.overlay());
+            writeNativeFallback(ctx, toSend, promise, true);
+            return;
+        }
+        if (packet instanceof ClientboundDisguisedChatPacket disgChat) {
+            var sanitized = Compat777ComponentSanitizer.sanitize(disgChat.message(), this.state);
+            Packet<T> toSend = sanitized == disgChat.message()
+                ? packet
+                : (Packet<T>) new ClientboundDisguisedChatPacket(sanitized, disgChat.chatType());
+            writeNativeFallback(ctx, toSend, promise, true);
+            return;
+        }
+        if (packet instanceof ClientboundSetActionBarTextPacket bar) {
+            var sanitized = Compat777ComponentSanitizer.sanitize(bar.text(), this.state);
+            Packet<T> toSend = sanitized == bar.text()
+                ? packet
+                : (Packet<T>) new ClientboundSetActionBarTextPacket(sanitized);
+            writeNativeFallback(ctx, toSend, promise, true);
+            return;
+        }
+        if (packet instanceof ClientboundSetTitleTextPacket title) {
+            var sanitized = Compat777ComponentSanitizer.sanitize(title.text(), this.state);
+            Packet<T> toSend = sanitized == title.text()
+                ? packet
+                : (Packet<T>) new ClientboundSetTitleTextPacket(sanitized);
+            writeNativeFallback(ctx, toSend, promise, true);
+            return;
+        }
+        if (packet instanceof ClientboundSetSubtitleTextPacket sub) {
+            var sanitized = Compat777ComponentSanitizer.sanitize(sub.text(), this.state);
+            Packet<T> toSend = sanitized == sub.text()
+                ? packet
+                : (Packet<T>) new ClientboundSetSubtitleTextPacket(sanitized);
+            writeNativeFallback(ctx, toSend, promise, true);
+            return;
+        }
+
+        // All remaining ~110 Play packets: encode via Compat777IdMapProvider-bound codec and remap Packet ID 779 -> 777!
         writeNativeFallback(ctx, packet, promise, true);
     }
 

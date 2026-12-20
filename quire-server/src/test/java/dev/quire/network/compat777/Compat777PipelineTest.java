@@ -519,6 +519,20 @@ public class Compat777PipelineTest {
         assertEquals(snowBricks, canonical.getItem(), "Canonical stack must NEVER be mutated");
         assertEquals(BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace("white_concrete")), projected.getItem());
         assertEquals(16, projected.getCount());
+
+        // Compat777ComponentSanitizer rewrites HoverEvent.ShowItem(ice_ball) inside /give chat components -> snowball!
+        Component giveMsg = Component.translatable(
+            "commands.give.success.single",
+            "1",
+            new ItemStack(Items.ICE_BALL).getDisplayName(),
+            "jie00029"
+        );
+        Component sanitized = Compat777ComponentSanitizer.sanitize(giveMsg, state);
+        var tc = (net.minecraft.network.chat.contents.TranslatableContents) sanitized.getContents();
+        Component itemComp = (Component) tc.getArgs()[1];
+        var hover = (net.minecraft.network.chat.HoverEvent.ShowItem) itemComp.getStyle().getHoverEvent();
+        assertNotNull(hover);
+        assertEquals(Items.SNOWBALL, hover.item().item().value());
     }
 
     @Test

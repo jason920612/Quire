@@ -525,7 +525,7 @@ public final class Compat777ItemProjector {
             for (int i = 0; i < len; i++) {
                 hidden.add(DataComponentType.STREAM_CODEC.decode(in));
             }
-            return new TooltipDisplay(true, hideTooltip, hidden);
+            return new TooltipDisplay(hideTooltip, true, hidden);
         }
         if (type == DataComponents.CONSUMABLE) {
             float seconds = in.readFloat();
