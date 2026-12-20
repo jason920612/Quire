@@ -1,0 +1,61 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: agy <none@local>
+Date: Sun, 20 Dec 2026 17:00:49 +0800
+Subject: [PATCH] Player disconnect and packet diagnostics
+
+---
+ net/minecraft/network/Connection.java | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 63cc7f2..1f44eb6 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -89,6 +89,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     public boolean handleConnectionDisconnectOnNextTick = false; // Paper - Force kill connection ticking
+     // Paper start - NetworkClient implementation
+     public int protocolVersion;
++    public final dev.quire.network.QuireDisconnectDiagnostics quireDiagnostics = new dev.quire.network.QuireDisconnectDiagnostics(); // Quire - disconnect/packet diagnostics
+     public java.net.InetSocketAddress virtualHost;
+     private static boolean enableExplicitFlush = Boolean.getBoolean("paper.explicit-flush"); // Paper - Disable explicit connection flushing
+     // Paper end
+@@ -185,6 +186,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             // Paper end - packet limiter
+             LOGGER.debug("Skipping packet due to errors", cause.getCause());
+         } else {
++            this.quireDiagnostics.recordFault("Netty", cause); // Quire - disconnect diagnostics
+             boolean isFirstFault = !this.handlingFault;
+             this.handlingFault = true;
+             if (this.channel.isOpen()) {
+@@ -234,6 +236,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+     @Override
+     protected void channelRead0(final ChannelHandlerContext ctx, final Packet<?> packet) {
+         if (this.channel.isOpen()) {
++            this.quireDiagnostics.recordInbound(packet); // Quire - disconnect diagnostics
+             PacketListener packetListener = this.packetListener;
+             if (packetListener == null) {
+                 throw new IllegalStateException("Received a packet before the packet listener was initialized");
+@@ -329,6 +332,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+         this.packetListener = packetListener;
+         this.disconnectListener = null;
++        this.quireDiagnostics.onEnterPhase(this, protocol.id(), packetListener); // Quire - log player version on JOIN
+         // Quire start - isolated Minecraft 26.3 (777) inbound pipeline (zero overhead on 778/779)
+         io.netty.channel.ChannelInboundHandler compat777In = dev.quire.network.QuireProtocolCompat.isCompat26_3(this.protocolVersion)
+             ? dev.quire.network.compat777.Compat777Pipeline.createInboundHandler(this, protocol, packetListener)
+@@ -488,6 +492,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             packet.onPacketDispatchFinish(player, null);
+             return;
+         }
++        this.quireDiagnostics.recordOutbound(packet); // Quire - disconnect diagnostics
+         try {
+         final ChannelFuture future;
+         // Paper end - Optimize network
+@@ -907,6 +912,7 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+                     DisconnectionDetails details = Objects.requireNonNullElseGet(
+                         this.getDisconnectionDetails(), () -> new DisconnectionDetails(Component.translatable("multiplayer.disconnect.generic"))
+                     );
++                    this.quireDiagnostics.logDisconnect(this, disconnectListener, details); // Quire - disconnect diagnostics
+                     disconnectListener.onDisconnect(details);
+                 }
+                 this.clearPacketQueue(); // Paper - Optimize network

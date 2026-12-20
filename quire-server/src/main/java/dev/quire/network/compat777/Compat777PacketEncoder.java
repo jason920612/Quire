@@ -123,6 +123,9 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
             }
         } catch (Throwable t) {
             LOGGER.error("[Compat777] Error encoding outbound {} packet {}", this.nativeProtocol.id(), packet.type(), t);
+            if (this.connection != null) {
+                this.connection.quireDiagnostics.recordFault("Compat777-S2C(" + packet.type().id().getPath() + ")", t);
+            }
             if (packet.isSkippable()) {
                 promise.setSuccess();
                 throw new SkipPacketEncoderException(t);

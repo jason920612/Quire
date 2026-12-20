@@ -98,6 +98,9 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
                 }
                 LOGGER.warn("[Compat777] Inbound decode error in {} (packetId={}, len={}): {}",
                     this.nativeProtocol.id().id(), rawId, initialBytes, e.toString(), e);
+                if (this.connection != null) {
+                    this.connection.quireDiagnostics.recordFault("Compat777-C2S(id=" + rawId + ",len=" + initialBytes + ")", e);
+                }
             }
             // Always drain the failed frame so ByteToMessageDecoder never re-parses leftover bytes as a phantom packet!
             input.skipBytes(input.readableBytes());
