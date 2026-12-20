@@ -91,21 +91,6 @@ public final class Compat777EntityAndMotionProjector {
     ) {
         int entityId = packet.id();
         int entityType779 = state != null ? state.trackedEntityType779(entityId) : -1;
-        if (entityType779 < 0) {
-            net.minecraft.server.MinecraftServer server = net.minecraft.server.MinecraftServer.getServer();
-            if (server != null) {
-                for (net.minecraft.server.level.ServerLevel level : server.getAllLevels()) {
-                    net.minecraft.world.entity.Entity e = level.getEntity(entityId);
-                    if (e != null) {
-                        entityType779 = BuiltInRegistries.ENTITY_TYPE.getId(e.getType());
-                        if (state != null) {
-                            state.trackEntity(entityId, entityType779);
-                        }
-                        break;
-                    }
-                }
-            }
-        }
         boolean isZombieLineage = Compat777Mappings.isZombieLineage(entityType779);
         boolean isZombieVillager = entityType779 == Compat777Mappings.ENTITY_ZOMBIE_VILLAGER_779;
 
