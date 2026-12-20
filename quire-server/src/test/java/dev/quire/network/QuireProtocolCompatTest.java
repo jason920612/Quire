@@ -51,20 +51,25 @@ public class QuireProtocolCompatTest {
     public void testProtocolAcceptanceAndGuards() {
         assertEquals(779, SharedConstants.getCurrentVersion().protocolVersion());
 
-        // Enabled on 26.4.1 (779): accepts both 779 and 778, rejects others
+        // Enabled on 26.4.1 (779): accepts 779, 778, and 777; rejects others
         assertTrue(QuireProtocolCompat.isSupportedProtocol(779, 779, true));
         assertTrue(QuireProtocolCompat.isSupportedProtocol(778, 779, true));
-        assertFalse(QuireProtocolCompat.isSupportedProtocol(777, 779, true));
+        assertTrue(QuireProtocolCompat.isSupportedProtocol(777, 779, true));
+        assertFalse(QuireProtocolCompat.isSupportedProtocol(776, 779, true));
         assertFalse(QuireProtocolCompat.isSupportedProtocol(780, 779, true));
         assertFalse(QuireProtocolCompat.isSupportedProtocol(-1, 779, true));
 
         assertTrue(QuireProtocolCompat.isCompat26_4(778, 779, true));
         assertFalse(QuireProtocolCompat.isCompat26_4(779, 779, true));
+        assertTrue(QuireProtocolCompat.isCompat26_3(777, 779, true));
+        assertFalse(QuireProtocolCompat.isCompat26_3(778, 779, true));
 
         // Disabled via property: only 779 accepted
         assertTrue(QuireProtocolCompat.isSupportedProtocol(779, 779, false));
         assertFalse(QuireProtocolCompat.isSupportedProtocol(778, 779, false));
+        assertFalse(QuireProtocolCompat.isSupportedProtocol(777, 779, false));
         assertFalse(QuireProtocolCompat.isCompat26_4(778, 779, false));
+        assertFalse(QuireProtocolCompat.isCompat26_3(777, 779, false));
 
         // Future server guard (e.g. 26.5 = 780): never accidentally accepts 778
         assertTrue(QuireProtocolCompat.isSupportedProtocol(780, 780, true));
@@ -74,12 +79,14 @@ public class QuireProtocolCompatTest {
 
     @Test
     public void testStatusPingProtocolNegotiation() {
+        assertEquals(777, QuireProtocolCompat.resolveStatusProtocol(777, 779, true));
         assertEquals(778, QuireProtocolCompat.resolveStatusProtocol(778, 779, true));
         assertEquals(779, QuireProtocolCompat.resolveStatusProtocol(779, 779, true));
         assertEquals(779, QuireProtocolCompat.resolveStatusProtocol(-1, 779, true));
         assertEquals(779, QuireProtocolCompat.resolveStatusProtocol(767, 779, true));
         assertEquals(779, QuireProtocolCompat.resolveStatusProtocol(780, 779, true));
         assertEquals(779, QuireProtocolCompat.resolveStatusProtocol(778, 779, false));
+        assertEquals(779, QuireProtocolCompat.resolveStatusProtocol(777, 779, false));
     }
 
     @Test

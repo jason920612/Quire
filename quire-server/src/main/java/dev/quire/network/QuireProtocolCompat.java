@@ -34,11 +34,15 @@ import net.minecraft.world.level.gamerules.GameRule;
  * <p>Enabled by default; set {@code -Dquire.compat.26_4=false} to disable.
  */
 public final class QuireProtocolCompat {
+    public static final int PROTOCOL_26_3 = 777;
     public static final int PROTOCOL_26_4 = 778;
     public static final int PROTOCOL_26_4_1 = 779;
     public static final int MAX_GAME_RULE_ENTRIES = 256;
     public static final int MAX_GAME_RULE_VALUE_LENGTH = 64;
 
+    public static final boolean COMPAT_26_3_ENABLED = !"false".equalsIgnoreCase(
+        System.getProperty("quire.compat.26_3", "true")
+    );
     public static final boolean COMPAT_26_4_ENABLED = !"false".equalsIgnoreCase(
         System.getProperty("quire.compat.26_4", "true")
     );
@@ -86,6 +90,14 @@ public final class QuireProtocolCompat {
     private QuireProtocolCompat() {
     }
 
+    public static boolean isCompat26_3(final int clientProtocol) {
+        return isCompat26_3(clientProtocol, SharedConstants.getCurrentVersion().protocolVersion(), COMPAT_26_3_ENABLED);
+    }
+
+    public static boolean isCompat26_3(final int clientProtocol, final int serverProtocol, final boolean enabled) {
+        return enabled && serverProtocol == PROTOCOL_26_4_1 && clientProtocol == PROTOCOL_26_3;
+    }
+
     public static boolean isCompat26_4(final int clientProtocol) {
         return isCompat26_4(clientProtocol, SharedConstants.getCurrentVersion().protocolVersion(), COMPAT_26_4_ENABLED);
     }
@@ -95,18 +107,27 @@ public final class QuireProtocolCompat {
     }
 
     public static boolean isSupportedProtocol(final int clientProtocol) {
-        return isSupportedProtocol(clientProtocol, SharedConstants.getCurrentVersion().protocolVersion(), COMPAT_26_4_ENABLED);
+        return isSupportedProtocol(clientProtocol, SharedConstants.getCurrentVersion().protocolVersion(), COMPAT_26_4_ENABLED)
+            || isCompat26_3(clientProtocol);
     }
 
     public static boolean isSupportedProtocol(final int clientProtocol, final int serverProtocol, final boolean enabled) {
-        return clientProtocol == serverProtocol || isCompat26_4(clientProtocol, serverProtocol, enabled);
+        return clientProtocol == serverProtocol
+            || isCompat26_4(clientProtocol, serverProtocol, enabled)
+            || isCompat26_3(clientProtocol, serverProtocol, enabled);
     }
 
     public static int resolveStatusProtocol(final int clientProtocol, final int defaultServerProtocol) {
+        if (isCompat26_3(clientProtocol)) {
+            return PROTOCOL_26_3;
+        }
         return resolveStatusProtocol(clientProtocol, defaultServerProtocol, COMPAT_26_4_ENABLED);
     }
 
     public static int resolveStatusProtocol(final int clientProtocol, final int defaultServerProtocol, final boolean enabled) {
+        if (isCompat26_3(clientProtocol, defaultServerProtocol, enabled)) {
+            return PROTOCOL_26_3;
+        }
         return isCompat26_4(clientProtocol, defaultServerProtocol, enabled) ? PROTOCOL_26_4 : defaultServerProtocol;
     }
 }

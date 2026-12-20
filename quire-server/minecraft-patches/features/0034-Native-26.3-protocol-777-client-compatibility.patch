@@ -1,0 +1,85 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: build <b@b>
+Date: Sun, 20 Dec 2026 13:19:18 +0800
+Subject: [PATCH] Native 26.3 (protocol 777) client compatibility
+
+
+diff --git a/net/minecraft/network/Connection.java b/net/minecraft/network/Connection.java
+index 7eab7415ef613bb1863a43f343a594f1d5f73f6a..63cc7f209589494e49d416f65fc9cb2ba2b25369 100644
+--- a/net/minecraft/network/Connection.java
++++ b/net/minecraft/network/Connection.java
+@@ -329,7 +329,14 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+ 
+         this.packetListener = packetListener;
+         this.disconnectListener = null;
+-        UnconfiguredPipelineHandler.InboundConfigurationTask configMessage = UnconfiguredPipelineHandler.setupInboundProtocol(protocol);
++        // Quire start - isolated Minecraft 26.3 (777) inbound pipeline (zero overhead on 778/779)
++        io.netty.channel.ChannelInboundHandler compat777In = dev.quire.network.QuireProtocolCompat.isCompat26_3(this.protocolVersion)
++            ? dev.quire.network.compat777.Compat777Pipeline.createInboundHandler(this, protocol, packetListener)
++            : null;
++        UnconfiguredPipelineHandler.InboundConfigurationTask configMessage = compat777In != null
++            ? UnconfiguredPipelineHandler.setupInboundHandler(compat777In)
++            : UnconfiguredPipelineHandler.setupInboundProtocol(protocol);
++        // Quire end
+         BundlerInfo bundlerInfo = protocol.bundlerInfo();
+         if (bundlerInfo != null) {
+             PacketBundlePacker newBundler = new PacketBundlePacker(bundlerInfo);
+@@ -344,7 +351,14 @@ public class Connection extends SimpleChannelInboundHandler<Packet<?>> {
+             throw new IllegalStateException("Invalid outbound protocol: " + protocol.id());
+         }
+ 
+-        UnconfiguredPipelineHandler.OutboundConfigurationTask configMessage = UnconfiguredPipelineHandler.setupOutboundProtocol(protocol);
++        // Quire start - isolated Minecraft 26.3 (777) outbound pipeline (zero overhead on 778/779)
++        io.netty.channel.ChannelOutboundHandler compat777Out = dev.quire.network.QuireProtocolCompat.isCompat26_3(this.protocolVersion)
++            ? dev.quire.network.compat777.Compat777Pipeline.createOutboundHandler(this, protocol)
++            : null;
++        UnconfiguredPipelineHandler.OutboundConfigurationTask configMessage = compat777Out != null
++            ? UnconfiguredPipelineHandler.setupOutboundHandler(compat777Out)
++            : UnconfiguredPipelineHandler.setupOutboundProtocol(protocol);
++        // Quire end
+         BundlerInfo bundlerInfo = protocol.bundlerInfo();
+         if (bundlerInfo != null) {
+             PacketBundleUnpacker newUnbundler = new PacketBundleUnpacker(bundlerInfo);
+diff --git a/net/minecraft/network/UnconfiguredPipelineHandler.java b/net/minecraft/network/UnconfiguredPipelineHandler.java
+index 15d2d349f7fc370b099eda9e1cb9a1c97153637e..d7d0bba0d05ac2cf89a381c552750f6dfff3f52d 100644
+--- a/net/minecraft/network/UnconfiguredPipelineHandler.java
++++ b/net/minecraft/network/UnconfiguredPipelineHandler.java
+@@ -17,7 +17,7 @@ public class UnconfiguredPipelineHandler {
+         return setupInboundHandler(new PacketDecoder<>(protocolInfo));
+     }
+ 
+-    private static UnconfiguredPipelineHandler.InboundConfigurationTask setupInboundHandler(final ChannelInboundHandler newHandler) {
++    public static UnconfiguredPipelineHandler.InboundConfigurationTask setupInboundHandler(final ChannelInboundHandler newHandler) { // Quire - public for isolated 26.3 compat pipeline
+         return ctx -> {
+             ctx.pipeline().replace(ctx.name(), HandlerNames.DECODER, newHandler);
+             ctx.channel().config().setAutoRead(true);
+@@ -28,7 +28,7 @@ public class UnconfiguredPipelineHandler {
+         return setupOutboundHandler(new PacketEncoder<>(codecData));
+     }
+ 
+-    private static UnconfiguredPipelineHandler.OutboundConfigurationTask setupOutboundHandler(final ChannelOutboundHandler newHandler) {
++    public static UnconfiguredPipelineHandler.OutboundConfigurationTask setupOutboundHandler(final ChannelOutboundHandler newHandler) { // Quire - public for isolated 26.3 compat pipeline
+         return ctx -> ctx.pipeline().replace(ctx.name(), HandlerNames.ENCODER, newHandler);
+     }
+ 
+diff --git a/net/minecraft/server/level/ServerPlayer.java b/net/minecraft/server/level/ServerPlayer.java
+index 99a8a42a89b8998b2e474c97ede2b878cf23e770..fb0d2aa68d1cafd750ea7a465b9b96832705915c 100644
+--- a/net/minecraft/server/level/ServerPlayer.java
++++ b/net/minecraft/server/level/ServerPlayer.java
+@@ -349,6 +349,16 @@ public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patc
+ 
+         @Override
+         public RemoteSlot createSlot() {
++            // Quire start - Protocol 777 (26.3) projected HashedStack RemoteSlot
++            if (ServerPlayer.this.connection != null
++                && ServerPlayer.this.connection.connection != null
++                && ServerPlayer.this.connection.connection.protocolVersion == dev.quire.network.QuireProtocolCompat.PROTOCOL_26_3) {
++                return new dev.quire.network.compat777.Compat777RemoteSlot(
++                    this.cache::getUnchecked,
++                    dev.quire.network.compat777.Compat777SessionState.getOrCreate(ServerPlayer.this.connection.connection)
++                );
++            }
++            // Quire end - Protocol 777 (26.3) projected HashedStack RemoteSlot
+             return new RemoteSlot.Synchronized(this.cache::getUnchecked);
+         }
+     };

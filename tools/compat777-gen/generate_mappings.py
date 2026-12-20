@@ -333,17 +333,23 @@ def main():
     cmd_arg_lut, arg3, arg4 = build_registry_lut(reg3, reg4, "minecraft:command_argument_type", COMMAND_ARG_FALLBACKS)
     fluid_lut, fl3, fl4 = build_registry_lut(reg3, reg4, "minecraft:fluid", FLUID_FALLBACKS)
 
-    # Reverse LUT for DataComponentType (777 -> 779) for C2S packets (HashedStack / Creative)
-    comp_rev = [-1] * (max(comp3.values()) + 1)
-    for k, id3 in comp3.items():
-        if k in comp4:
-            comp_rev[id3] = comp4[k]
+    # Reverse LUTs (777 -> 779, exact name-matched so aliases never collide on C2S decode!)
+    def build_rev_lut(e3, e4):
+        rev = [-1] * (max(e3.values()) + 1)
+        for k, id3 in e3.items():
+            if k in e4:
+                rev[id3] = e4[k]
+        return rev
 
-    # Reverse LUT for Item (777 -> 779) for C2S packets (Creative / HashedStack)
-    item_rev = [-1] * (max(item3.values()) + 1)
-    for k, id3 in item3.items():
-        if k in item4:
-            item_rev[id3] = item4[k]
+    block_rev = build_rev_lut(block3, block4)
+    item_rev = build_rev_lut(item3, item4)
+    entity_rev = build_rev_lut(ent3, ent4)
+    menu_rev = build_rev_lut(menu3, menu4)
+    comp_rev = build_rev_lut(comp3, comp4)
+    effect_rev = build_rev_lut(eff3, eff4)
+    potion_rev = build_rev_lut(pot3, pot4)
+    particle_rev = build_rev_lut(part3, part4)
+    sound_rev = build_rev_lut(snd3, snd4)
 
     # 3. Packet ID LUTs
     cfg_cb_lut, _, _ = build_packet_lut(pkt3, pkt4, "configuration", "clientbound", {"minecraft:commands"})
@@ -442,12 +448,48 @@ public final class Compat777Mappings {{
     public static final int JUKEBOX_STATE_MIN_779 = {jukebox_min};
     public static final int JUKEBOX_STATE_MAX_779 = {jukebox_max};
 
-    // Special packet IDs in 26.4.1 (779)
+    // Special packet IDs in 26.4.1 (779) and 26.3 (777)
     public static final int CFG_CB_COMMANDS_779 = {pkt4["configuration"]["clientbound"]["minecraft:commands"]["protocol_id"]};
+    public static final int CFG_CB_REGISTRY_DATA_777 = {pkt3["configuration"]["clientbound"]["minecraft:registry_data"]["protocol_id"]};
+    public static final int CFG_CB_UPDATE_TAGS_777 = {pkt3["configuration"]["clientbound"]["minecraft:update_tags"]["protocol_id"]};
+    public static final int CFG_CB_SELECT_KNOWN_PACKS_777 = {pkt3["configuration"]["clientbound"]["minecraft:select_known_packs"]["protocol_id"]};
+    public static final int CFG_CB_TRANSFER_777 = {pkt3["configuration"]["clientbound"]["minecraft:transfer"]["protocol_id"]};
+
+    public static final int PLAY_CB_ADD_ENTITY_777 = {pkt3["play"]["clientbound"]["minecraft:add_entity"]["protocol_id"]};
     public static final int PLAY_CB_ADD_ENTITY_MOTION_779 = {pkt4["play"]["clientbound"]["minecraft:add_entity_motion"]["protocol_id"]};
+    public static final int PLAY_CB_BLOCK_EVENT_777 = {pkt3["play"]["clientbound"]["minecraft:block_event"]["protocol_id"]};
+    public static final int PLAY_CB_BLOCK_UPDATE_777 = {pkt3["play"]["clientbound"]["minecraft:block_update"]["protocol_id"]};
     public static final int PLAY_CB_COMMANDS_777 = {pkt3["play"]["clientbound"]["minecraft:commands"]["protocol_id"]};
+    public static final int PLAY_CB_CONTAINER_SET_CONTENT_777 = {pkt3["play"]["clientbound"]["minecraft:container_set_content"]["protocol_id"]};
+    public static final int PLAY_CB_CONTAINER_SET_SLOT_777 = {pkt3["play"]["clientbound"]["minecraft:container_set_slot"]["protocol_id"]};
+    public static final int PLAY_CB_ENTITY_POSITION_SYNC_777 = {pkt3["play"]["clientbound"]["minecraft:entity_position_sync"]["protocol_id"]};
     public static final int PLAY_CB_EXPLODE_777 = {pkt3["play"]["clientbound"]["minecraft:explode"]["protocol_id"]};
+    public static final int PLAY_CB_LEVEL_CHUNK_WITH_LIGHT_777 = {pkt3["play"]["clientbound"]["minecraft:level_chunk_with_light"]["protocol_id"]};
+    public static final int PLAY_CB_LEVEL_EVENT_777 = {pkt3["play"]["clientbound"]["minecraft:level_event"]["protocol_id"]};
+    public static final int PLAY_CB_LEVEL_PARTICLES_777 = {pkt3["play"]["clientbound"]["minecraft:level_particles"]["protocol_id"]};
+    public static final int PLAY_CB_LOGIN_777 = {pkt3["play"]["clientbound"]["minecraft:login"]["protocol_id"]};
+    public static final int PLAY_CB_MOVE_ENTITY_POS_777 = {pkt3["play"]["clientbound"]["minecraft:move_entity_pos"]["protocol_id"]};
+    public static final int PLAY_CB_MOVE_ENTITY_POS_ROT_777 = {pkt3["play"]["clientbound"]["minecraft:move_entity_pos_rot"]["protocol_id"]};
+    public static final int PLAY_CB_OPEN_SCREEN_777 = {pkt3["play"]["clientbound"]["minecraft:open_screen"]["protocol_id"]};
+    public static final int PLAY_CB_MERCHANT_OFFERS_777 = {pkt3["play"]["clientbound"]["minecraft:merchant_offers"]["protocol_id"]};
+    public static final int PLAY_CB_PLACE_GHOST_RECIPE_777 = {pkt3["play"]["clientbound"]["minecraft:place_ghost_recipe"]["protocol_id"]};
+    public static final int PLAY_CB_RECIPE_BOOK_ADD_777 = {pkt3["play"]["clientbound"]["minecraft:recipe_book_add"]["protocol_id"]};
+    public static final int PLAY_CB_RESPAWN_777 = {pkt3["play"]["clientbound"]["minecraft:respawn"]["protocol_id"]};
     public static final int PLAY_CB_ROTATE_HEAD_777 = {pkt3["play"]["clientbound"]["minecraft:rotate_head"]["protocol_id"]};
+    public static final int PLAY_CB_SECTION_BLOCKS_UPDATE_777 = {pkt3["play"]["clientbound"]["minecraft:section_blocks_update"]["protocol_id"]};
+    public static final int PLAY_CB_SET_CURSOR_ITEM_777 = {pkt3["play"]["clientbound"]["minecraft:set_cursor_item"]["protocol_id"]};
+    public static final int PLAY_CB_SET_ENTITY_DATA_777 = {pkt3["play"]["clientbound"]["minecraft:set_entity_data"]["protocol_id"]};
+    public static final int PLAY_CB_SET_EQUIPMENT_777 = {pkt3["play"]["clientbound"]["minecraft:set_equipment"]["protocol_id"]};
+    public static final int PLAY_CB_SET_PLAYER_INVENTORY_777 = {pkt3["play"]["clientbound"]["minecraft:set_player_inventory"]["protocol_id"]};
+    public static final int PLAY_CB_STOP_SOUND_777 = {pkt3["play"]["clientbound"]["minecraft:stop_sound"]["protocol_id"]};
+    public static final int PLAY_CB_TRANSFER_777 = {pkt3["play"]["clientbound"]["minecraft:transfer"]["protocol_id"]};
+    public static final int PLAY_CB_UPDATE_ADVANCEMENTS_777 = {pkt3["play"]["clientbound"]["minecraft:update_advancements"]["protocol_id"]};
+    public static final int PLAY_CB_UPDATE_RECIPES_777 = {pkt3["play"]["clientbound"]["minecraft:update_recipes"]["protocol_id"]};
+    public static final int PLAY_CB_UPDATE_TAGS_777 = {pkt3["play"]["clientbound"]["minecraft:update_tags"]["protocol_id"]};
+
+    public static final int PLAY_SB_PLAYER_ACTION_777 = {pkt3["play"]["serverbound"]["minecraft:player_action"]["protocol_id"]};
+    public static final int PLAY_SB_SET_CREATIVE_MODE_SLOT_777 = {pkt3["play"]["serverbound"]["minecraft:set_creative_mode_slot"]["protocol_id"]};
+    public static final int PLAY_SB_SET_GAME_RULE_777 = {pkt3["play"]["serverbound"]["minecraft:set_game_rule"]["protocol_id"]};
 
     // LevelEvent IDs (779 -> 777)
     public static final int LEVEL_EVENT_ICICLE_LAND_779 = 1055;
@@ -486,13 +528,19 @@ public final class Compat777Mappings {{
 
 {format_segments_java("BLOCK_ID_SEGMENTS", compress_to_segments(block_lut))}
 
+{format_segments_java("BLOCK_ID_REV_SEGMENTS", compress_to_segments(block_rev))}
+
 {format_segments_java("ITEM_ID_SEGMENTS", compress_to_segments(item_lut))}
 
 {format_segments_java("ITEM_ID_REV_SEGMENTS", compress_to_segments(item_rev))}
 
 {format_segments_java("ENTITY_ID_SEGMENTS", compress_to_segments(entity_lut))}
 
+{format_segments_java("ENTITY_ID_REV_SEGMENTS", compress_to_segments(entity_rev))}
+
 {format_int_array_java("MENU_779_TO_777", menu_lut)}
+
+{format_int_array_java("MENU_777_TO_779", menu_rev)}
 
 {format_int_array_java("DATA_COMPONENT_779_TO_777", comp_lut)}
 
@@ -500,11 +548,19 @@ public final class Compat777Mappings {{
 
 {format_int_array_java("MOB_EFFECT_779_TO_777", effect_lut)}
 
+{format_int_array_java("MOB_EFFECT_777_TO_779", effect_rev)}
+
 {format_int_array_java("POTION_779_TO_777", potion_lut)}
+
+{format_int_array_java("POTION_777_TO_779", potion_rev)}
 
 {format_int_array_java("PARTICLE_779_TO_777", particle_lut)}
 
+{format_int_array_java("PARTICLE_777_TO_779", particle_rev)}
+
 {format_segments_java("SOUND_ID_SEGMENTS", compress_to_segments(sound_lut))}
+
+{format_segments_java("SOUND_ID_REV_SEGMENTS", compress_to_segments(sound_rev))}
 
 {format_int_array_java("COMMAND_ARG_779_TO_777", cmd_arg_lut)}
 
@@ -512,10 +568,13 @@ public final class Compat777Mappings {{
 
     public static final int[] BLOCK_STATE_779_TO_777 = expand(BLOCK_STATE_SEGMENTS, {len(bs_lut)});
     public static final int[] BLOCK_779_TO_777 = expand(BLOCK_ID_SEGMENTS, {len(block_lut)});
+    public static final int[] BLOCK_777_TO_779 = expand(BLOCK_ID_REV_SEGMENTS, {len(block_rev)});
     public static final int[] ITEM_779_TO_777 = expand(ITEM_ID_SEGMENTS, {len(item_lut)});
     public static final int[] ITEM_777_TO_779 = expand(ITEM_ID_REV_SEGMENTS, {len(item_rev)});
     public static final int[] ENTITY_779_TO_777 = expand(ENTITY_ID_SEGMENTS, {len(entity_lut)});
+    public static final int[] ENTITY_777_TO_779 = expand(ENTITY_ID_REV_SEGMENTS, {len(entity_rev)});
     public static final int[] SOUND_779_TO_777 = expand(SOUND_ID_SEGMENTS, {len(sound_lut)});
+    public static final int[] SOUND_777_TO_779 = expand(SOUND_ID_REV_SEGMENTS, {len(sound_rev)});
 
     private static final boolean[] ZOMBIE_LINEAGE_779 = new boolean[{len(entity_lut)}];
     private static final Map<Integer, AddedItemInfo> ADDED_ITEMS;
