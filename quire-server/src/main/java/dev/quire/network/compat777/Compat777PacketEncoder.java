@@ -42,6 +42,7 @@ import net.minecraft.network.protocol.game.ClientboundLoginPacket;
 import net.minecraft.network.protocol.game.ClientboundMerchantOffersPacket;
 import net.minecraft.network.protocol.game.ClientboundMoveEntityPacket;
 import net.minecraft.network.protocol.game.ClientboundOpenScreenPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerCombatKillPacket;
 import net.minecraft.network.protocol.game.ClientboundPlaceGhostRecipePacket;
 import net.minecraft.network.protocol.game.ClientboundRecipeBookAddPacket;
 import net.minecraft.network.protocol.game.ClientboundRemoveEntitiesPacket;
@@ -518,6 +519,14 @@ public final class Compat777PacketEncoder<T extends PacketListener> extends Chan
             Packet<T> toSend = sanitized == sub.text()
                 ? packet
                 : (Packet<T>) new ClientboundSetSubtitleTextPacket(sanitized);
+            writeNativeFallback(ctx, toSend, promise, true);
+            return;
+        }
+        if (packet instanceof ClientboundPlayerCombatKillPacket combatKill) {
+            var sanitized = Compat777ComponentSanitizer.sanitize(combatKill.message(), this.state);
+            Packet<T> toSend = sanitized == combatKill.message()
+                ? packet
+                : (Packet<T>) new ClientboundPlayerCombatKillPacket(combatKill.playerId(), sanitized);
             writeNativeFallback(ctx, toSend, promise, true);
             return;
         }

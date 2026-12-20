@@ -2,6 +2,8 @@ package dev.quire.network.compat777;
 
 import io.netty.buffer.ByteBuf;
 import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
+import io.netty.buffer.ByteBuf;
+import io.netty.handler.codec.DecoderException;
 import it.unimi.dsi.fastutil.objects.ReferenceLinkedOpenHashSet;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -104,7 +106,7 @@ public final class Compat777ItemProjector {
         // Item.STREAM_CODEC uses out.ids() -> Compat777IdMapProvider automatically writes the 777 Item ID!
         Item.STREAM_CODEC.encode(out, stack.typeHolder());
 
-        DataComponentPatch patch = buildProjectedPatch(stack.getComponentsPatch(), addedInfo, lang);
+        DataComponentPatch patch = buildProjectedPatch(stack.getComponentsPatch(), addedInfo, lang, stack, state);
         encodeDataComponentPatch777(out, patch, state);
     }
 
@@ -123,7 +125,7 @@ public final class Compat777ItemProjector {
 
         Item.STREAM_CODEC.encode(out, template.item());
         out.writeVarInt(template.count());
-        DataComponentPatch patch = buildProjectedPatch(template.components(), addedInfo, lang);
+        DataComponentPatch patch = buildProjectedPatch(template.components(), addedInfo, lang, null, null);
         encodeDataComponentPatch777(out, patch, state);
     }
 
@@ -184,7 +186,7 @@ public final class Compat777ItemProjector {
         if (fallbackItem == null) {
             fallbackItem = canonical.getItem();
         }
-        DataComponentPatch projectedPatch = buildProjectedPatch(orig, addedInfo, lang);
+        DataComponentPatch projectedPatch = buildProjectedPatch(orig, addedInfo, lang, canonical, state);
         return new ItemStack(fallbackItem.builtInRegistryHolder(), canonical.getCount(), projectedPatch);
     }
 
@@ -192,6 +194,16 @@ public final class Compat777ItemProjector {
         final DataComponentPatch orig,
         final Compat777Mappings.AddedItemInfo addedInfo,
         final String lang
+    ) {
+        return buildProjectedPatch(orig, addedInfo, lang, null, null);
+    }
+
+    private static DataComponentPatch buildProjectedPatch(
+        final DataComponentPatch orig,
+        final Compat777Mappings.AddedItemInfo addedInfo,
+        final String lang,
+        final ItemStack canonicalForCreative,
+        final Compat777SessionState state
     ) {
         boolean needsRewrite = addedInfo != null || hasSpecialComponent(orig);
         if (!needsRewrite) {
@@ -202,6 +214,7 @@ public final class Compat777ItemProjector {
         boolean hasCustomName = false;
         boolean hasItemName = false;
         ItemLore existingLore = null;
+        CustomData existingCustomData = null;
         boolean hasFreezingPotion = false;
         boolean isLongFreezingPotion = false;
 
@@ -225,6 +238,9 @@ public final class Compat777ItemProjector {
             } else if (type == DataComponents.LORE && val instanceof ItemLore lore) {
                 existingLore = lore;
                 continue; // re-added below with appended 26.4 badge if needed
+            } else if (type == DataComponents.CUSTOM_DATA && val instanceof CustomData cd) {
+                existingCustomData = cd;
+                continue; // re-added below with deterministic creative projection token if needed
             } else if (type == DataComponents.POTION_CONTENTS && val instanceof PotionContents pc) {
                 PotionProjectionResult res = projectPotionContents(pc);
                 hasFreezingPotion = res.wasFreezing;
@@ -237,6 +253,20 @@ public final class Compat777ItemProjector {
                 continue;
             }
             putTyped(builder, type, val);
+        }
+
+        // Attach deterministic creative-mode restoration token for projected 26.4 items/potions
+        // (keeps both Survival HashedStack and Creative SetCreativeModeSlot 100% consistent!)
+        if (state != null && canonicalForCreative != null && !canonicalForCreative.isEmpty()
+            && (addedInfo != null || hasFreezingPotion)) {
+            int itemId779 = BuiltInRegistries.ITEM.getId(canonicalForCreative.getItem());
+            String token = Integer.toHexString(itemId779) + ":" + Integer.toHexString(orig.hashCode());
+            state.rememberCreativeProjection(token, canonicalForCreative);
+            CompoundTag tag = existingCustomData != null ? existingCustomData.copyTag() : new CompoundTag();
+            tag.putString(CREATIVE_TOKEN_KEY, token);
+            builder.set(DataComponents.CUSTOM_DATA, CustomData.of(tag));
+        } else if (existingCustomData != null) {
+            builder.set(DataComponents.CUSTOM_DATA, existingCustomData);
         }
 
         // Inject clean localized display name + lore for the 28 new 26.4 items (never overwriting anvil CUSTOM_NAME)
@@ -464,19 +494,40 @@ public final class Compat777ItemProjector {
     }
 
     /**
-     * Decodes a 26.3 (777) {@link ItemStack} sent C2S (e.g. {@code ServerboundSetCreativeModeSlotPacket}).
+     * Decodes a 26.3 (777) {@link ItemStack} sent C2S with standard (non-delimited) patches.
      */
-    @SuppressWarnings({"unchecked", "rawtypes"})
     public static ItemStack decodeOptionalItemStack777(
         final RegistryFriendlyByteBuf in,
         final Compat777SessionState state
+    ) {
+        return decodeOptionalItemStack777(in, state, false);
+    }
+
+    /**
+     * Decodes a 26.3 (777) untrusted {@link ItemStack} sent C2S (e.g.
+     * {@code ServerboundSetCreativeModeSlotPacket}), which uses
+     * {@link DataComponentPatch#DELIMITED_STREAM_CODEC} (VarInt byte-length prefix before
+     * every added component value).
+     */
+    public static ItemStack decodeOptionalUntrustedItemStack777(
+        final RegistryFriendlyByteBuf in,
+        final Compat777SessionState state
+    ) {
+        return decodeOptionalItemStack777(in, state, true);
+    }
+
+    @SuppressWarnings({"unchecked", "rawtypes"})
+    private static ItemStack decodeOptionalItemStack777(
+        final RegistryFriendlyByteBuf in,
+        final Compat777SessionState state,
+        final boolean delimited
     ) {
         int count = in.readVarInt();
         if (count <= 0) {
             return ItemStack.EMPTY;
         }
         Holder<Item> itemHolder = Item.STREAM_CODEC.decode(in);
-        DataComponentPatch patch = decodeDataComponentPatch777(in);
+        DataComponentPatch patch = decodeDataComponentPatch777(in, delimited);
         ItemStack decoded = new ItemStack(itemHolder, count, patch);
 
         // If Creative mode echoed back a projected 26.4 item token, restore canonical 779 stack!
@@ -497,7 +548,10 @@ public final class Compat777ItemProjector {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static DataComponentPatch decodeDataComponentPatch777(final RegistryFriendlyByteBuf in) {
+    private static DataComponentPatch decodeDataComponentPatch777(
+        final RegistryFriendlyByteBuf in,
+        final boolean delimited
+    ) {
         int addedCount = in.readVarInt();
         int removedCount = in.readVarInt();
         if (addedCount == 0 && removedCount == 0) {
@@ -506,7 +560,26 @@ public final class Compat777ItemProjector {
         DataComponentPatch.Builder builder = DataComponentPatch.builder();
         for (int i = 0; i < addedCount; i++) {
             DataComponentType type = DataComponentType.STREAM_CODEC.decode(in);
-            Object val = decodeComponentValue777(in, type);
+            Object val;
+            if (delimited) {
+                int compLen = in.readVarInt();
+                if (compLen < 0 || compLen > in.readableBytes()) {
+                    throw new DecoderException(
+                        "[Compat777] Invalid delimited component length " + compLen
+                            + " for " + type + " (readable=" + in.readableBytes() + ")"
+                    );
+                }
+                ByteBuf slice = in.readSlice(compLen);
+                RegistryFriendlyByteBuf subBuf = new RegistryFriendlyByteBuf(slice, in);
+                val = decodeComponentValue777(subBuf, type);
+                if (slice.readableBytes() > 0) {
+                    throw new DecoderException(
+                        "[Compat777] Delimited component " + type + " left " + slice.readableBytes() + " trailing bytes"
+                    );
+                }
+            } else {
+                val = decodeComponentValue777(in, type);
+            }
             builder.set(type, val);
         }
         for (int i = 0; i < removedCount; i++) {

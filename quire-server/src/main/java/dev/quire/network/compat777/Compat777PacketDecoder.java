@@ -89,9 +89,7 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
                 packet = this.nativeProtocol.codec().decode(input);
             }
         } catch (Exception e) {
-            if (e instanceof SkipPacketException) {
-                input.skipBytes(input.readableBytes());
-            } else {
+            if (!(e instanceof SkipPacketException)) {
                 int rawId = -1;
                 try {
                     input.readerIndex(startReaderIdx);
@@ -101,6 +99,8 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
                 LOGGER.warn("[Compat777] Inbound decode error in {} (packetId={}, len={}): {}",
                     this.nativeProtocol.id().id(), rawId, initialBytes, e.toString(), e);
             }
+            // Always drain the failed frame so ByteToMessageDecoder never re-parses leftover bytes as a phantom packet!
+            input.skipBytes(input.readableBytes());
             throw e;
         }
 
@@ -147,7 +147,8 @@ public final class Compat777PacketDecoder<T extends PacketListener> extends Byte
         if (packetId == Compat777Mappings.PLAY_SB_SET_CREATIVE_MODE_SLOT_777) {
             short slot = input.readShort();
             RegistryFriendlyByteBuf rbuf = new RegistryFriendlyByteBuf(input, this.registryAccess, this.compatIds);
-            ItemStack stack = Compat777ItemProjector.decodeOptionalItemStack777(rbuf, this.state);
+            rbuf.trackCodecDepth = true;
+            ItemStack stack = Compat777ItemProjector.decodeOptionalUntrustedItemStack777(rbuf, this.state);
             return new ServerboundSetCreativeModeSlotPacket(slot, stack);
         }
         if (packetId == Compat777Mappings.PLAY_SB_SET_GAME_RULE_777) {

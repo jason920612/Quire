@@ -756,6 +756,42 @@ public class Compat777PipelineTest {
         }
     }
 
+    @Test
+    void creativeModeSlotDelimitedItemStackDecodesAndRestoresCanonical264Item() {
+        Compat777SessionState state = new Compat777SessionState();
+        state.setClientLanguage("zh_tw");
+
+        // 1. Project a 26.4 Ice Ball to 26.3 wire format (adds CUSTOM_NAME, LORE, CUSTOM_DATA creative token)
+        ItemStack iceBall = new ItemStack(Items.ICE_BALL, 5);
+        ByteBuf s2c = Unpooled.buffer();
+        ItemStack projectedOnClient;
+        try {
+            RegistryFriendlyByteBuf out = new RegistryFriendlyByteBuf(s2c, registryAccess, compatIds);
+            Compat777ItemProjector.encodeOptionalItemStack777(out, iceBall, state);
+            // Decode what the 26.3 client holds in its creative hotbar
+            RegistryFriendlyByteBuf clientIn = new RegistryFriendlyByteBuf(s2c, registryAccess, compatIds);
+            projectedOnClient = Compat777ItemProjector.decodeOptionalItemStack777(clientIn, null);
+            assertEquals(0, s2c.readableBytes());
+        } finally {
+            s2c.release();
+        }
+
+        // 2. Encode it back C2S using ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC (DELIMITED_STREAM_CODEC, just like ServerboundSetCreativeModeSlotPacket!)
+        ByteBuf c2s = Unpooled.buffer();
+        try {
+            RegistryFriendlyByteBuf clientOut = new RegistryFriendlyByteBuf(c2s, registryAccess, compatIds);
+            ItemStack.OPTIONAL_UNTRUSTED_STREAM_CODEC.encode(clientOut, projectedOnClient);
+
+            RegistryFriendlyByteBuf serverIn = new RegistryFriendlyByteBuf(c2s, registryAccess, compatIds);
+            ItemStack restored = Compat777ItemProjector.decodeOptionalUntrustedItemStack777(serverIn, state);
+            assertEquals(0, c2s.readableBytes(), "Delimited creative ItemStack must consume all bytes");
+            assertEquals(Items.ICE_BALL, restored.getItem(), "Creative token must restore canonical 26.4 Ice Ball");
+            assertEquals(5, restored.getCount());
+        } finally {
+            c2s.release();
+        }
+    }
+
     private Object[] frameNative(final String label, final String phase, final int packetId777, final java.util.function.Consumer<ByteBuf> writer) {
         ByteBuf buf = Unpooled.buffer();
         try {
