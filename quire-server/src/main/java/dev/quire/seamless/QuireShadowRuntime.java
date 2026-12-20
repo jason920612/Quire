@@ -37,10 +37,14 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ClientInformation;
+import net.minecraft.server.level.ParticleStatus;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.ChatVisiblity;
 import net.minecraft.world.level.BlockEventData;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
@@ -494,6 +498,22 @@ public final class QuireShadowRuntime {
                     tag.remove("Spigot.ticksLived");
                     tag.getCompound("bukkit").ifPresent(b -> b.remove("lastPlayed"));
                     tag.getCompound("Paper").ifPresent(p -> p.remove("LastSeen"));
+                    // Preserve ClientInformation (viewDistance, skin parts, language, mainHand, particles)
+                    // so Shadow JVM never collapses player view distance to Minecraft's default 2 chunks!
+                    ClientInformation ci = player.clientInformation();
+                    if (ci != null) {
+                        CompoundTag ciTag = new CompoundTag();
+                        ciTag.putString("lang", ci.language());
+                        ciTag.putInt("vd", ci.viewDistance());
+                        ciTag.putInt("chatVis", ci.chatVisibility().ordinal());
+                        ciTag.putBoolean("chatColors", ci.chatColors());
+                        ciTag.putInt("skin", ci.modelCustomisation());
+                        ciTag.putInt("arm", ci.mainHand().ordinal());
+                        ciTag.putBoolean("filter", ci.textFilteringEnabled());
+                        ciTag.putBoolean("listing", ci.allowsListing());
+                        ciTag.putInt("particles", ci.particleStatus().ordinal());
+                        tag.put("QuireClientInfo", ciTag);
+                    }
                     byte dimIdx = dimensionToIndex(player.level());
                     byte gmId = (byte) player.gameMode.getGameModeForPlayer().getId();
                     players.add(new QuireShadowSync.PlayerStateDelta(
@@ -793,7 +813,28 @@ public final class QuireShadowRuntime {
                     }
                     try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
                         CompoundTag tag = decodeNbt(ps.nbtBytes());
+                        Optional<CompoundTag> ciOpt = tag.getCompound("QuireClientInfo");
+                        tag.remove("QuireClientInfo");
                         player.load(TagValueInput.create(reporter, player.registryAccess(), tag));
+                        if (ciOpt.isPresent()) {
+                            CompoundTag c = ciOpt.get();
+                            String lang = c.getStringOr("lang", "en_us");
+                            int vd = Math.clamp(c.getIntOr("vd", 8), 2, 32);
+                            ChatVisiblity[] visVals = ChatVisiblity.values();
+                            ChatVisiblity chatVis = visVals[Math.clamp(c.getIntOr("chatVis", 0), 0, visVals.length - 1)];
+                            boolean chatColors = c.getBooleanOr("chatColors", true);
+                            int skin = c.getIntOr("skin", 0);
+                            HumanoidArm[] armVals = HumanoidArm.values();
+                            HumanoidArm arm = armVals[Math.clamp(c.getIntOr("arm", 1), 0, armVals.length - 1)];
+                            boolean filter = c.getBooleanOr("filter", false);
+                            boolean listing = c.getBooleanOr("listing", true);
+                            ParticleStatus[] partVals = ParticleStatus.values();
+                            ParticleStatus particles = partVals[Math.clamp(c.getIntOr("particles", 0), 0, partVals.length - 1)];
+                            ClientInformation restoredCi = new ClientInformation(lang, vd, chatVis, chatColors, skin, arm, filter, listing, particles);
+                            if (!restoredCi.equals(player.clientInformation())) {
+                                player.updateOptions(restoredCi);
+                            }
+                        }
                         LAST_APPLIED_PLAYER_NBT.put(ps.uuid(), ps.nbtBytes());
                     } catch (Exception e) {
                         LOGGER.warn("[QuireShadow] Failed to restore ServerPlayer {}", player.getScoreboardName(), e);
