@@ -215,6 +215,7 @@ public final class Compat777ItemProjector {
         boolean hasItemName = false;
         ItemLore existingLore = null;
         CustomData existingCustomData = null;
+        TooltipDisplay existingTooltipDisplay = null;
         boolean hasFreezingPotion = false;
         boolean isLongFreezingPotion = false;
 
@@ -241,6 +242,9 @@ public final class Compat777ItemProjector {
             } else if (type == DataComponents.CUSTOM_DATA && val instanceof CustomData cd) {
                 existingCustomData = cd;
                 continue; // re-added below with deterministic creative projection token if needed
+            } else if (type == DataComponents.TOOLTIP_DISPLAY && val instanceof TooltipDisplay td) {
+                existingTooltipDisplay = td;
+                continue; // re-added below if we also need to hide fallback tooltip lines
             } else if (type == DataComponents.POTION_CONTENTS && val instanceof PotionContents pc) {
                 PotionProjectionResult res = projectPotionContents(pc);
                 hasFreezingPotion = res.wasFreezing;
@@ -270,12 +274,17 @@ public final class Compat777ItemProjector {
         }
 
         // Inject clean localized display name + lore for the 28 new 26.4 items (never overwriting anvil CUSTOM_NAME)
+        DataComponentType<?> extraHiddenTooltipComponent = null;
         if (addedInfo != null) {
             String displayName = addedInfo.localizedName(lang);
             if (!hasCustomName && !hasItemName) {
                 builder.set(DataComponents.ITEM_NAME, Component.literal(displayName));
             }
             List<Component> lines = existingLore != null ? new ArrayList<>(existingLore.lines()) : new ArrayList<>();
+            if ("minecraft:music_disc_flurry".equals(addedInfo.canonicalKey())) {
+                extraHiddenTooltipComponent = DataComponents.JUKEBOX_PLAYABLE;
+                lines.add(Component.literal("Hyper Potions - Flurry").withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)));
+            }
             if (hasCustomName) {
                 String origPrefix = isZhTw(lang) ? "原始物品：" : (isZh(lang) ? "原始物品：" : "Item: ");
                 lines.add(Component.literal(origPrefix + displayName).withStyle(style -> style.withColor(ChatFormatting.GRAY).withItalic(false)));
@@ -283,13 +292,16 @@ public final class Compat777ItemProjector {
             lines.add(Component.literal("Minecraft 26.4").withStyle(style -> style.withColor(ChatFormatting.DARK_GRAY).withItalic(false)));
             builder.set(DataComponents.LORE, new ItemLore(lines));
         } else if (hasFreezingPotion) {
+            extraHiddenTooltipComponent = DataComponents.POTION_CONTENTS;
             if (!hasCustomName && !hasItemName) {
                 String title = isZhTw(lang)
                     ? (isLongFreezingPotion ? "冰凍藥水（延長）" : "冰凍藥水")
                     : (isZh(lang)
                         ? (isLongFreezingPotion ? "冰冻药水（延长）" : "冰冻药水")
                         : (isLongFreezingPotion ? "Potion of Freezing (1:30)" : "Potion of Freezing (0:45)"));
-                builder.set(DataComponents.ITEM_NAME, Component.literal(title));
+                // PotionItem.getName() ignores ITEM_NAME when PotionContents is present -> use non-italic CUSTOM_NAME
+                // so 26.3 never renders "Uncraftable Potion" / "無法合成的藥水"!
+                builder.set(DataComponents.CUSTOM_NAME, Component.literal(title).withStyle(style -> style.withItalic(false)));
             }
             List<Component> lines = existingLore != null ? new ArrayList<>(existingLore.lines()) : new ArrayList<>();
             String durLine = isZh(lang)
@@ -300,6 +312,13 @@ public final class Compat777ItemProjector {
             builder.set(DataComponents.LORE, new ItemLore(lines));
         } else if (existingLore != null) {
             builder.set(DataComponents.LORE, existingLore);
+        }
+
+        if (extraHiddenTooltipComponent != null) {
+            TooltipDisplay base = existingTooltipDisplay != null ? existingTooltipDisplay : TooltipDisplay.DEFAULT;
+            builder.set(DataComponents.TOOLTIP_DISPLAY, base.withHidden(extraHiddenTooltipComponent, true));
+        } else if (existingTooltipDisplay != null) {
+            builder.set(DataComponents.TOOLTIP_DISPLAY, existingTooltipDisplay);
         }
 
         return builder.build();
@@ -598,7 +617,7 @@ public final class Compat777ItemProjector {
             for (int i = 0; i < len; i++) {
                 hidden.add(DataComponentType.STREAM_CODEC.decode(in));
             }
-            return new TooltipDisplay(hideTooltip, true, hidden);
+            return new TooltipDisplay(true, hideTooltip, hidden);
         }
         if (type == DataComponents.CONSUMABLE) {
             float seconds = in.readFloat();
